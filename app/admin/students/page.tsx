@@ -30,40 +30,41 @@ export default function AdminStudents() {
   const selectedBatch = batches.find((b) => b.id === selectedBatchId);
   const selectedSchool = schools.find((s) => s.id === selectedSchoolId);
   const selectedDepartment = departments.find((d) => d.id === selectedDepartmentId);
+  const requestedSchoolId = searchParams.get('schoolId');
+  const requestedDepartmentId = searchParams.get('departmentId');
 
-  // Reset the drill-down whenever the navbar batch selector changes.
+  // The URL is the source of truth for restored drill-down state. Loading each
+  // ancestor in sequence prevents an earlier request from overwriting the class
+  // level after a user returns from a class workspace.
   useEffect(() => {
     let cancelled = false;
-    const resetForBatch = async () => {
+    const restoreHierarchy = async () => {
       if (selectedBatchId) await fetchSchools(selectedBatchId);
-      if (!cancelled) {
-        setLevel('schools');
+      if (cancelled) return;
+      if (!selectedBatchId || !requestedSchoolId) {
         setSelectedSchoolId(null);
         setSelectedDepartmentId(null);
+        setLevel('schools');
+        return;
       }
-    };
-    resetForBatch();
-    return () => { cancelled = true; };
-  }, [selectedBatchId, fetchSchools]);
 
-  useEffect(() => {
-    const schoolId = searchParams.get('schoolId');
-    const departmentId = searchParams.get('departmentId');
-    if (!selectedBatchId || !schoolId) return;
-
-    const restoreClassLevel = async () => {
-      await fetchDepartments(schoolId);
-      setSelectedSchoolId(schoolId);
-      if (!departmentId) {
+      await fetchDepartments(requestedSchoolId);
+      if (cancelled) return;
+      setSelectedSchoolId(requestedSchoolId);
+      if (!requestedDepartmentId) {
+        setSelectedDepartmentId(null);
         setLevel('departments');
         return;
       }
-      await fetchClasses(departmentId);
-      setSelectedDepartmentId(departmentId);
+
+      await fetchClasses(requestedDepartmentId);
+      if (cancelled) return;
+      setSelectedDepartmentId(requestedDepartmentId);
       setLevel('classes');
     };
-    restoreClassLevel();
-  }, [fetchClasses, fetchDepartments, searchParams, selectedBatchId]);
+    restoreHierarchy();
+    return () => { cancelled = true; };
+  }, [fetchClasses, fetchDepartments, fetchSchools, requestedDepartmentId, requestedSchoolId, selectedBatchId]);
 
   // Jumps to any level in the trail, clearing everything deeper than it —
   // used by both the breadcrumb links and the innermost "Back" button, so
