@@ -39,7 +39,6 @@ export function StudentsView({ role, classId, className, onBack, breadcrumbs, em
 
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
-  const [accommodationFilter, setAccommodationFilter] = useState('all');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [sortBy, setSortBy] = useState('registerNumber');
@@ -55,8 +54,8 @@ export function StudentsView({ role, classId, className, onBack, breadcrumbs, em
   const [studentToDelete, setStudentToDelete] = useState<string | null>(null);
 
   useEffect(() => {
-    if (classId) fetchStudents(classId, { page, pageSize, search: deferredSearch || undefined, status: statusFilter === 'all' ? undefined : statusFilter, accommodation: accommodationFilter === 'all' ? undefined : accommodationFilter, sortBy, order: sortOrder });
-  }, [classId, deferredSearch, fetchStudents, page, pageSize, sortBy, sortOrder, statusFilter, accommodationFilter]);
+    if (classId) fetchStudents(classId, { page, pageSize, search: deferredSearch || undefined, status: statusFilter === 'all' ? undefined : statusFilter, sortBy, order: sortOrder });
+  }, [classId, deferredSearch, fetchStudents, page, pageSize, sortBy, sortOrder, statusFilter]);
 
   const handleAdd = () => {
     setStudentToEdit(null);
@@ -185,7 +184,7 @@ export function StudentsView({ role, classId, className, onBack, breadcrumbs, em
           searchValue={searchTerm}
           onSearchChange={(value) => { setSearchTerm(value); setPage(1); }}
           searchPlaceholder="Search name, register no., email, or phone..."
-          filters={<><select aria-label="Filter students by status" className="h-9 rounded-md border border-slate-200 bg-background px-3 text-sm dark:border-slate-700" value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }}><option value="all">All statuses</option><option value="Active">Active</option><option value="Inactive">Inactive</option><option value="Suspended">Suspended</option></select><select aria-label="Filter students by accommodation" className="h-9 rounded-md border border-slate-200 bg-background px-3 text-sm dark:border-slate-700" value={accommodationFilter} onChange={(event) => { setAccommodationFilter(event.target.value); setPage(1); }}><option value="all">All students</option><option value="yes">Has accommodation</option><option value="no">No accommodation</option></select></>}
+          filters={<select aria-label="Filter students by status" className="h-9 rounded-md border border-slate-200 bg-background px-3 text-sm dark:border-slate-700" value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }}><option value="all">All statuses</option><option value="Active">Active</option><option value="Inactive">Inactive</option><option value="Suspended">Suspended</option></select>}
           emptyText="No students match the current search or filters."
           pagination={{ current: page, pageSize, total: studentsMeta.total, onChange: (nextPage, nextPageSize) => { setPage(nextPage); setPageSize(nextPageSize); }, showSizeChanger: true, onShowSizeChange: (_, nextPageSize) => { setPage(1); setPageSize(nextPageSize); } }}
           onChange={(_, __, sorter) => {
