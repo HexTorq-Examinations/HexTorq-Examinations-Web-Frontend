@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { PageHeader } from '@/components/common/PageHeader';
 import { HierarchyGrid } from '@/components/admin-views/HierarchyGrid';
@@ -32,6 +32,33 @@ export default function AdminStudents() {
   const selectedDepartment = departments.find((d) => d.id === selectedDepartmentId);
   const requestedSchoolId = searchParams.get('schoolId');
   const requestedDepartmentId = searchParams.get('departmentId');
+
+  const classGroups = useMemo(() => {
+    const groups = new Map<string, { key: string; label: string; order: number; year: number; items: typeof classes }>();
+    for (const classItem of classes) {
+      const level = classItem.degreeLevel || 'UG';
+      const year = classItem.yearOfStudy || 99;
+      const key = `${level}-${year}`;
+      if (!groups.has(key)) {
+        groups.set(key, {
+          key,
+          label: `${level} · ${year === 99 ? 'Year not set' : `Year ${year}`}`,
+          order: level === 'UG' ? 0 : level === 'PG' ? 1 : 2,
+          year,
+          items: [],
+        });
+      }
+      groups.get(key)!.items.push(classItem);
+    }
+    return [...groups.values()]
+      .sort((a, b) => a.order - b.order || a.year - b.year)
+      .map((group) => ({
+        key: group.key,
+        label: group.label,
+        items: group.items,
+        description: `${group.items.length} class${group.items.length === 1 ? '' : 'es'} · ${group.items.reduce((total, classItem) => total + (classItem.studentCount || 0), 0)} students`,
+      }));
+  }, [classes]);
 
   // The URL is the source of truth for restored drill-down state. Loading each
   // ancestor in sequence prevents an earlier request from overwriting the class
@@ -189,6 +216,7 @@ export default function AdminStudents() {
         <HierarchyGrid
           itemLabel="Class"
           items={classes}
+          groups={classGroups}
           isLoading={isLoading}
           emptyDescription="Create a class under this department to add students."
           requireYearOfStudy
