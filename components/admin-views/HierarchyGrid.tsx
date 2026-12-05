@@ -37,8 +37,12 @@ interface HierarchyGridProps {
   onDelete: (id: string) => Promise<void>;
 }
 
-const getChildCount = (item: HierarchyItem): number | undefined =>
-  item.schoolCount ?? item.departmentCount ?? item.classCount ?? item.studentCount;
+const countMetrics = (item: HierarchyItem) => [
+  item.schoolCount !== undefined && { label: 'Schools', value: item.schoolCount },
+  item.departmentCount !== undefined && { label: 'Departments', value: item.departmentCount },
+  item.classCount !== undefined && { label: 'Classes', value: item.classCount },
+  item.studentCount !== undefined && { label: 'Students', value: item.studentCount },
+].filter((metric): metric is { label: string; value: number } => Boolean(metric));
 
 export function HierarchyGrid({ itemLabel, childLabel = 'student', items, isLoading, emptyDescription, onSelect, onAdd, onEdit, onDelete }: HierarchyGridProps) {
   const [formOpen, setFormOpen] = useState(false);
@@ -96,7 +100,7 @@ export function HierarchyGrid({ itemLabel, childLabel = 'student', items, isLoad
       ) : items.length > 0 ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
           {items.map((item) => {
-            const childCount = getChildCount(item);
+            const metrics = countMetrics(item);
             return (
             <Card
               key={item.id}
@@ -109,9 +113,11 @@ export function HierarchyGrid({ itemLabel, childLabel = 'student', items, isLoad
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="font-semibold text-slate-900 dark:text-slate-100 truncate">{item.name}</p>
-                  {childCount !== undefined && (
-                    <p className="text-xs text-slate-500">{childCount} {childLabel}{childCount === 1 ? '' : 's'}</p>
-                  )}
+                  {metrics.length > 0 ? (
+                    <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-500">
+                      {metrics.map((metric) => <span key={metric.label}><strong className="font-semibold text-slate-700 dark:text-slate-300">{metric.value}</strong> {metric.label}</span>)}
+                    </div>
+                  ) : childLabel ? <p className="text-xs text-slate-500">No {childLabel}s yet</p> : null}
                 </div>
                 <DropdownMenu>
                   <DropdownMenuTrigger

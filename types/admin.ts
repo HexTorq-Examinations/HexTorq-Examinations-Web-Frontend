@@ -5,6 +5,9 @@ export const BatchSchema = z.object({
   name: z.string().min(1, 'Batch name is required'),
   createdAt: z.string().optional(),
   schoolCount: z.coerce.number().optional(),
+  departmentCount: z.coerce.number().optional(),
+  classCount: z.coerce.number().optional(),
+  studentCount: z.coerce.number().optional(),
 });
 export type Batch = z.infer<typeof BatchSchema>;
 
@@ -14,6 +17,8 @@ export const SchoolSchema = z.object({
   batchId: z.string().min(1),
   createdAt: z.string().optional(),
   departmentCount: z.coerce.number().optional(),
+  classCount: z.coerce.number().optional(),
+  studentCount: z.coerce.number().optional(),
 });
 export type School = z.infer<typeof SchoolSchema>;
 
@@ -23,6 +28,7 @@ export const DepartmentSchema = z.object({
   schoolId: z.string().min(1),
   createdAt: z.string().optional(),
   classCount: z.coerce.number().optional(),
+  studentCount: z.coerce.number().optional(),
 });
 export type Department = z.infer<typeof DepartmentSchema>;
 
