@@ -10,11 +10,9 @@ interface AcademicState {
   departments: Department[];
   classes: SchoolClass[];
   selectedBatchId: string | null;
-  lastStudentsPath: string | null;
   isLoading: boolean;
 
   setSelectedBatchId: (id: string | null) => void;
-  setLastStudentsPath: (path: string | null) => void;
 
   fetchBatches: () => Promise<void>;
   addBatch: (name: string) => Promise<void>;
@@ -45,11 +43,9 @@ export const useAcademicStore = create<AcademicState>()(
       departments: [],
       classes: [],
       selectedBatchId: null,
-      lastStudentsPath: null,
       isLoading: false,
 
       setSelectedBatchId: (id) => set({ selectedBatchId: id, schools: [], departments: [], classes: [] }),
-      setLastStudentsPath: (path) => set({ lastStudentsPath: path }),
 
       fetchBatches: async () => {
         set({ isLoading: true });
@@ -153,7 +149,7 @@ export const useAcademicStore = create<AcademicState>()(
     }),
     {
       name: 'academic-storage',
-      partialize: (state) => ({ selectedBatchId: state.selectedBatchId, lastStudentsPath: state.lastStudentsPath }),
+      partialize: (state) => ({ selectedBatchId: state.selectedBatchId }),
     }
   )
 );
