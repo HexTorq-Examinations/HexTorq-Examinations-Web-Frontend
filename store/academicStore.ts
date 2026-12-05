@@ -30,8 +30,8 @@ interface AcademicState {
   deleteDepartment: (id: string) => Promise<void>;
 
   fetchClasses: (departmentId: string) => Promise<void>;
-  addClass: (name: string, departmentId: string, yearOfStudy: number) => Promise<void>;
-  updateClass: (id: string, name: string, yearOfStudy: number) => Promise<void>;
+  addClass: (name: string, departmentId: string, yearOfStudy: number, degreeLevel: 'UG' | 'PG') => Promise<void>;
+  updateClass: (id: string, name: string, yearOfStudy: number, degreeLevel: 'UG' | 'PG') => Promise<void>;
   deleteClass: (id: string) => Promise<void>;
 }
 
@@ -128,15 +128,15 @@ export const useAcademicStore = create<AcademicState>()(
         const { data } = await api.get('/classes', { params: { departmentId } });
         set({ classes: data, isLoading: false });
       },
-      addClass: async (name, departmentId, yearOfStudy) => {
+      addClass: async (name, departmentId, yearOfStudy, degreeLevel) => {
         set({ isLoading: true });
-        const { data } = await api.post('/classes', { name, departmentId, yearOfStudy });
+        const { data } = await api.post('/classes', { name, departmentId, yearOfStudy, degreeLevel });
         set((state) => ({ classes: [data, ...state.classes], isLoading: false }));
         toast.success('Class Created Successfully');
       },
-      updateClass: async (id, name, yearOfStudy) => {
+      updateClass: async (id, name, yearOfStudy, degreeLevel) => {
         set({ isLoading: true });
-        const { data } = await api.patch(`/classes/${id}`, { name, yearOfStudy });
+        const { data } = await api.patch(`/classes/${id}`, { name, yearOfStudy, degreeLevel });
         set((state) => ({ classes: state.classes.map((c) => (c.id === id ? data : c)), isLoading: false }));
         toast.success('Class Updated Successfully');
       },

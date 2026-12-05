@@ -192,9 +192,10 @@ export default function AdminStudents() {
           isLoading={isLoading}
           emptyDescription="Create a class under this department to add students."
           requireYearOfStudy
+          requireDegreeLevel
           onSelect={goToClass}
-          onAdd={(name, yearOfStudy) => addClass(name, selectedDepartmentId, yearOfStudy!)}
-          onEdit={(id, name, yearOfStudy) => updateClass(id, name, yearOfStudy!)}
+          onAdd={(name, yearOfStudy, degreeLevel) => addClass(name, selectedDepartmentId, yearOfStudy!, degreeLevel || 'UG')}
+          onEdit={(id, name, yearOfStudy, degreeLevel) => updateClass(id, name, yearOfStudy!, degreeLevel || 'UG')}
           onDelete={deleteClass}
         />
       )}
