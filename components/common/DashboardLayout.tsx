@@ -155,7 +155,8 @@ export function DashboardLayout({ children, sidebarItems, title }: DashboardLayo
           {/* Navigation */}
           <nav className="space-y-1">
             {sidebarItems.map((item) => {
-              const isActive = pathname === item.href || pathname.startsWith(item.href + '/');
+              const itemPath = item.href.split('?')[0];
+              const isActive = pathname === itemPath || pathname.startsWith(itemPath + '/');
               return (
                 <Link
                   key={item.name}
