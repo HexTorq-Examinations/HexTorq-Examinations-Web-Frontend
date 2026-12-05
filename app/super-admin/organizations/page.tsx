@@ -1,14 +1,12 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useDeferredValue, useEffect, useState } from 'react';
+import type { TableColumnsType } from 'antd';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Building2, Users, CheckCircle2, Plus, MoreVertical, Edit, Trash2, Globe, Phone, Mail } from 'lucide-react';
+import { Building2, Users, CheckCircle2, Plus, MoreVertical, Edit, Trash2, Globe, Mail } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
-import {
-  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
-} from '@/components/ui/table';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
@@ -21,22 +19,29 @@ import { toast } from 'sonner';
 
 import { useSuperAdminStore, Organization } from '@/store/superAdminStore';
 import { ExportMenu } from '@/components/common/ExportMenu';
+import { EnterpriseTable } from '@/components/common/EnterpriseTable';
 
 const ORG_EXPORT_COLUMNS = ['Name', 'Code', 'Domain', 'Admin Email', 'Status', 'Plan', 'Timezone', 'Admins', 'Students'];
 
 export default function OrganizationsPage() {
-  const { organizations, fetchOrganizations, addOrganization, updateOrganization, deleteOrganization } = useSuperAdminStore();
+  const { organizations, organizationsMeta, fetchOrganizations, addOrganization, updateOrganization, deleteOrganization, isLoading } = useSuperAdminStore();
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState({ name: '', code: '', adminEmail: '', domain: '', timezone: 'Asia/Kolkata' });
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [sortBy, setSortBy] = useState('name');
+  const [order, setOrder] = useState<'asc' | 'desc'>('asc');
+  const deferredSearch = useDeferredValue(search);
 
   useEffect(() => {
-    fetchOrganizations();
-  }, [fetchOrganizations]);
+    fetchOrganizations({ page, pageSize, search: deferredSearch || undefined, sortBy, order });
+  }, [deferredSearch, fetchOrganizations, order, page, pageSize, sortBy]);
 
   const stats = [
-    { title: 'Total Organizations', value: organizations.length.toString(), icon: Building2, color: 'text-blue-600', bg: 'bg-blue-100' },
+    { title: 'Total Organizations', value: organizationsMeta.total.toString(), icon: Building2, color: 'text-blue-600', bg: 'bg-blue-100' },
     { title: 'Active', value: organizations.filter(o => o.status === 'Active').length.toString(), icon: CheckCircle2, color: 'text-emerald-600', bg: 'bg-emerald-100' },
-    { title: 'Total Admins', value: '6', icon: Users, color: 'text-purple-600', bg: 'bg-purple-100' },
+    { title: 'Total Admins', value: organizations.reduce((sum, org) => sum + (org.adminCount || 0), 0).toString(), icon: Users, color: 'text-purple-600', bg: 'bg-purple-100' },
     { title: 'Total Students', value: organizations.reduce((s, o) => s + (o.studentsCount || 0), 0).toLocaleString(), icon: Users, color: 'text-amber-600', bg: 'bg-amber-100' },
   ];
 
@@ -57,6 +62,23 @@ export default function OrganizationsPage() {
   const handleToggleStatus = async (org: Organization) => {
     await updateOrganization(org.id, { status: org.status === 'Active' ? 'Inactive' : 'Active' });
   };
+
+  const columns: TableColumnsType<Organization> = [
+    {
+      title: 'Organization', dataIndex: 'name', key: 'name', sorter: true, width: 280,
+      render: (_, org) => <div className="flex items-center gap-3"><div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-100 dark:bg-blue-900/30"><Building2 className="h-5 w-5 text-blue-600" /></div><div><p className="font-semibold">{org.name}</p><p className="flex items-center gap-1 text-xs text-slate-500"><Globe className="h-3 w-3" />{org.domain}</p></div></div>,
+    },
+    { title: 'Code', dataIndex: 'code', key: 'code', sorter: true, width: 120, render: (code) => <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-xs dark:bg-slate-800">{code}</span> },
+    { title: 'Contact', dataIndex: 'adminEmail', key: 'adminEmail', width: 220, render: (email) => <span className="flex items-center gap-1 text-xs text-slate-500"><Mail className="h-3 w-3" />{email}</span> },
+    { title: 'Admins', dataIndex: 'adminCount', key: 'adminCount', width: 90, align: 'center', render: (count) => count ?? 0 },
+    { title: 'Students', dataIndex: 'studentsCount', key: 'studentsCount', width: 110, align: 'center', render: (count) => (count || 0).toLocaleString() },
+    { title: 'Status', dataIndex: 'status', key: 'status', width: 120, sorter: true, render: (status) => <Badge variant="outline" className={status === 'Active' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-700 border-slate-200'}>{status}</Badge> },
+    { title: 'Timezone', dataIndex: 'timezone', key: 'timezone', width: 150, sorter: true, render: (timezone) => <span className="font-mono text-xs">{timezone}</span> },
+    {
+      title: 'Actions', key: 'actions', fixed: 'right', width: 90, align: 'right',
+      render: (_, org) => <DropdownMenu><DropdownMenuTrigger className="inline-flex h-8 w-8 items-center justify-center rounded-md hover:bg-slate-100 dark:hover:bg-slate-800"><MoreVertical className="h-4 w-4" /></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem onClick={() => handleToggleStatus(org)} className="cursor-pointer"><CheckCircle2 className="mr-2 h-4 w-4 text-emerald-600" />{org.status === 'Active' ? 'Deactivate' : 'Activate'}</DropdownMenuItem><DropdownMenuItem className="cursor-pointer"><Edit className="mr-2 h-4 w-4 text-blue-600" />Edit</DropdownMenuItem><DropdownMenuItem onClick={() => handleDelete(org.id)} className="cursor-pointer text-red-600"><Trash2 className="mr-2 h-4 w-4" />Delete</DropdownMenuItem></DropdownMenuContent></DropdownMenu>,
+    },
+  ];
 
   return (
     <div className="space-y-6 pb-10">
@@ -104,72 +126,18 @@ export default function OrganizationsPage() {
       {/* Table */}
       <Card className="border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
         <CardContent className="p-0">
-          <Table>
-            <TableHeader className="bg-slate-50 dark:bg-slate-900/50">
-              <TableRow>
-                <TableHead>Organization</TableHead>
-                <TableHead>Code</TableHead>
-                <TableHead>Contact</TableHead>
-                <TableHead>Admins</TableHead>
-                <TableHead>Students</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Timezone</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {organizations.map((org) => (
-                <TableRow key={org.id} className="hover:bg-slate-50 dark:hover:bg-slate-900/50">
-                  <TableCell>
-                    <div className="flex items-center gap-3">
-                      <div className="w-9 h-9 rounded-xl bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center shrink-0">
-                        <Building2 className="h-5 w-5 text-blue-600" />
-                      </div>
-                      <div>
-                        <p className="font-semibold text-slate-900 dark:text-slate-100">{org.name}</p>
-                        <p className="text-xs text-slate-500 flex items-center gap-1"><Globe className="h-3 w-3" />{org.domain}</p>
-                      </div>
-                    </div>
-                  </TableCell>
-                  <TableCell><span className="font-mono text-xs bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded">{org.code}</span></TableCell>
-                  <TableCell>
-                    <div className="flex flex-col gap-0.5 text-xs text-slate-500">
-                      <span className="flex items-center gap-1"><Mail className="h-3 w-3" />{org.adminEmail}</span>
-                    </div>
-                  </TableCell>
-                  <TableCell><span className="font-medium">N/A</span></TableCell>
-                  <TableCell><span className="font-medium">{(org.studentsCount || 0).toLocaleString()}</span></TableCell>
-                  <TableCell>
-                    <Badge variant="outline" className={org.status === 'Active' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-700 border-slate-200'}>
-                      {org.status}
-                    </Badge>
-                  </TableCell>
-                  <TableCell><span className="text-xs font-mono">{org.timezone}</span></TableCell>
-                  <TableCell className="text-right">
-                    <DropdownMenu>
-                      <DropdownMenuTrigger className="inline-flex items-center justify-center h-8 w-8 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800">
-                        <MoreVertical className="h-4 w-4" />
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem onClick={() => handleToggleStatus(org)} className="cursor-pointer">
-                          <CheckCircle2 className="mr-2 h-4 w-4 text-emerald-600" />
-                          <span>{org.status === 'Active' ? 'Deactivate' : 'Activate'}</span>
-                        </DropdownMenuItem>
-                        <DropdownMenuItem className="cursor-pointer">
-                          <Edit className="mr-2 h-4 w-4 text-blue-600" />
-                          <span>Edit</span>
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => handleDelete(org.id)} className="cursor-pointer text-red-600 focus:text-red-700">
-                          <Trash2 className="mr-2 h-4 w-4" />
-                          <span>Delete</span>
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+          <EnterpriseTable
+            columns={columns}
+            dataSource={organizations}
+            rowKey="id"
+            loading={isLoading}
+            searchValue={search}
+            onSearchChange={(value) => { setSearch(value); setPage(1); }}
+            searchPlaceholder="Search organizations by name, code, or domain..."
+            actions={<ExportMenu exportKey="organizations" endpoint="/organizations/export" columns={ORG_EXPORT_COLUMNS} filename="organizations" disabled={!organizationsMeta.total} />}
+            pagination={{ current: page, pageSize, total: organizationsMeta.total, onChange: (next, size) => { setPage(next); setPageSize(size); }, onShowSizeChange: (_, size) => { setPage(1); setPageSize(size); } }}
+            onChange={(_, __, sorter) => { const active = Array.isArray(sorter) ? sorter[0] : sorter; const field = active?.columnKey ?? active?.field; if (field) { setSortBy(String(field)); setOrder(active.order === 'ascend' ? 'asc' : 'desc'); setPage(1); } }}
+          />
         </CardContent>
       </Card>
 

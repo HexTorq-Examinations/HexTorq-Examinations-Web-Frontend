@@ -1,20 +1,13 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useDeferredValue, useState, useEffect } from 'react';
+import type { TableColumnsType } from 'antd';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Card, CardContent } from '@/components/ui/card';
 import { ClipboardCheck, PlayCircle, CalendarClock, Edit3, MoreVertical, Settings, Eye, Copy, Trash2, Send, Users, Edit, Plus, ListChecks, MonitorPlay } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import {
   DropdownMenu,
@@ -25,10 +18,8 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { useAdminStore } from '@/store/adminStore';
 import { Exam } from '@/types/admin';
-import { Pagination } from '@/components/common/Pagination';
-import { EmptyState } from '@/components/common/EmptyState';
-import { SkeletonTable } from '@/components/common/SkeletonTable';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
+import { EnterpriseTable } from '@/components/common/EnterpriseTable';
 import { ExamFormModal } from './modals/ExamFormModal';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
@@ -46,13 +37,16 @@ interface ExamsViewProps {
 export function ExamsView({ role }: ExamsViewProps) {
   const isSuperAdmin = role === 'super-admin';
   const router = useRouter();
-  const { exams, isLoading, fetchExams, deleteExam, updateExam, duplicateExam } = useAdminStore();
+  const { exams, examsMeta, examCounts, isLoading, fetchExams, deleteExam, updateExam, duplicateExam } = useAdminStore();
   const [preview, setPreview] = useState<(Exam & { questions: { id: string; text: string; options: string[]; correctAnswer: number; marks: number }[] }) | null>(null);
   const [studentPreview, setStudentPreview] = useState<PreviewExam | null>(null);
 
   const [searchTerm, setSearchTerm] = useState('');
-  const [currentPage, setCurrentPage] = useState(1);
-  const pageSize = 10;
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [sortBy, setSortBy] = useState('createdAt');
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
+  const deferredSearch = useDeferredValue(searchTerm);
 
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [examToEdit, setExamToEdit] = useState<Exam | null>(null);
@@ -65,40 +59,22 @@ export function ExamsView({ role }: ExamsViewProps) {
   const [examTab, setExamTab] = useState<'active' | 'test' | 'archived'>('active');
 
   useEffect(() => {
-    fetchExams();
-  }, [fetchExams]);
-
-  useEffect(() => { setCurrentPage(1); }, [examTab]);
+    fetchExams({ page, pageSize, search: deferredSearch || undefined, tab: examTab, sortBy, order: sortOrder });
+  }, [deferredSearch, examTab, fetchExams, page, pageSize, sortBy, sortOrder]);
 
   const handleAdd = () => {
     setExamToEdit(null);
     setEditModalOpen(true);
   };
 
-  const testCount = exams.filter((e) => e.isTestExam).length;
-  const archivedCount = exams.filter((e) => !e.isTestExam && e.status === 'Closed').length;
-
-  // Filtering
-  const filteredExams = exams.filter(e => {
-    const matchesTab = examTab === 'test' ? !!e.isTestExam
-      : examTab === 'archived' ? (!e.isTestExam && e.status === 'Closed')
-      : (!e.isTestExam && e.status !== 'Closed');
-    return matchesTab && (
-      e.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      e.subject.toLowerCase().includes(searchTerm.toLowerCase())
-    );
-  });
-
-  // Pagination
-  const totalRecords = filteredExams.length;
-  const startIndex = (currentPage - 1) * pageSize;
-  const currentExams = filteredExams.slice(startIndex, startIndex + pageSize);
+  const testCount = examCounts.test;
+  const archivedCount = examCounts.archived;
 
   const stats = [
-    { title: 'Total Exams', value: exams.length, icon: ClipboardCheck, color: 'text-blue-600', bg: 'bg-blue-100' },
-    { title: 'Published', value: exams.filter(e => e.status === 'Published').length, icon: PlayCircle, color: 'text-emerald-600', bg: 'bg-emerald-100' },
-    { title: 'Closed', value: exams.filter(e => e.status === 'Closed').length, icon: CalendarClock, color: 'text-amber-600', bg: 'bg-amber-100' },
-    { title: 'Drafts', value: exams.filter(e => e.status === 'Draft').length, icon: Edit3, color: 'text-slate-600', bg: 'bg-slate-100' },
+    { title: 'Total Exams', value: examCounts.active + examCounts.test + examCounts.archived, icon: ClipboardCheck, color: 'text-blue-600', bg: 'bg-blue-100' },
+    { title: 'Active', value: examCounts.active, icon: PlayCircle, color: 'text-emerald-600', bg: 'bg-emerald-100' },
+    { title: 'Closed', value: examCounts.archived, icon: CalendarClock, color: 'text-amber-600', bg: 'bg-amber-100' },
+    { title: 'Test Exams', value: examCounts.test, icon: Edit3, color: 'text-slate-600', bg: 'bg-slate-100' },
   ];
 
   const handleEdit = (exam: Exam) => {
@@ -138,6 +114,24 @@ export function ExamsView({ role }: ExamsViewProps) {
   const handleManageQuestions = (exam: Exam) => {
     router.push(`/${role}/exams/questions?examId=${exam.id}`);
   };
+
+  const columns: TableColumnsType<Exam> = [
+    {
+      title: 'Exam Details', dataIndex: 'title', key: 'title', sorter: true, width: 300,
+      render: (_, exam) => <div className="flex flex-col"><span className="flex items-center gap-2 font-medium">{exam.title}{exam.isTestExam && <Badge className="border-0 bg-amber-100 text-amber-700">TEST</Badge>}</span><span className="text-xs text-slate-500">{exam.questionCount || 0} Questions • {exam.totalMarks} Marks</span></div>,
+    },
+    { title: 'Subject', dataIndex: 'subject', key: 'subject', sorter: true, width: 180 },
+    { title: 'Duration', dataIndex: 'duration', key: 'duration', sorter: true, width: 120, render: (duration) => `${duration} mins` },
+    { title: 'Mappings', dataIndex: 'mappingCount', key: 'mappingCount', width: 120, render: (count) => <span className="flex items-center gap-1.5"><Users className="h-3.5 w-3.5" />{count || 0}</span> },
+    {
+      title: 'Status', dataIndex: 'status', key: 'status', sorter: true, width: 130,
+      render: (status: Exam['status']) => <Badge variant="secondary" className={`${status === 'Published' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-400' : status === 'Closed' ? 'bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-400' : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'} border-0 font-medium`}>{status}</Badge>,
+    },
+    {
+      title: 'Actions', key: 'actions', width: 90, fixed: 'right', align: 'right',
+      render: (_, exam) => <DropdownMenu><DropdownMenuTrigger className="inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 focus:outline-none dark:hover:bg-slate-800"><MoreVertical className="h-4 w-4" /></DropdownMenuTrigger><DropdownMenuContent align="end" className="w-48">{exam.status === 'Draft' && <DropdownMenuItem className="cursor-pointer text-emerald-600" onClick={() => handlePublish(exam)}><Send className="mr-2 h-4 w-4" />Publish Exam</DropdownMenuItem>}{exam.status === 'Published' && <><DropdownMenuItem className="cursor-pointer" onClick={() => updateExam(exam.id!, { status: 'Draft' })}>Unpublish Exam</DropdownMenuItem><DropdownMenuItem className="cursor-pointer" onClick={() => updateExam(exam.id!, { status: 'Closed' })}>Close Exam</DropdownMenuItem></>}<DropdownMenuItem className="cursor-pointer" onClick={() => handlePreview(exam)}><Eye className="mr-2 h-4 w-4 text-slate-500" />Preview</DropdownMenuItem><DropdownMenuItem className="cursor-pointer" onClick={() => handleStudentPreview(exam)}><MonitorPlay className="mr-2 h-4 w-4 text-emerald-600" />Student Portal Preview</DropdownMenuItem><DropdownMenuItem className="cursor-pointer" onClick={() => handleEdit(exam)}><Edit className="mr-2 h-4 w-4 text-blue-500" />Edit Details</DropdownMenuItem><DropdownMenuItem className="cursor-pointer" onClick={() => handleManageQuestions(exam)}><ListChecks className="mr-2 h-4 w-4 text-purple-500" />Manage Questions</DropdownMenuItem><DropdownMenuItem className="cursor-pointer" onClick={() => handleDuplicate(exam)}><Copy className="mr-2 h-4 w-4 text-indigo-500" />{exam.publishedAt ? 'Create Correction Version' : 'Duplicate'}</DropdownMenuItem><DropdownMenuItem className="cursor-pointer" onClick={() => handleEdit(exam)}><Settings className="mr-2 h-4 w-4 text-slate-500" />Configure Rules</DropdownMenuItem><DropdownMenuSeparator /><DropdownMenuItem className="cursor-pointer text-red-600" onClick={() => handleDeleteClick(exam.id!)}><Trash2 className="mr-2 h-4 w-4" />Delete Exam</DropdownMenuItem></DropdownMenuContent></DropdownMenu>,
+    },
+  ];
 
   const handlePublish = async (exam: Exam) => {
     if (exam.id) {
@@ -203,115 +197,17 @@ export function ExamsView({ role }: ExamsViewProps) {
       </div>
 
       <Card className="border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col">
-        <div className="overflow-x-auto">
-          {isLoading ? (
-            <div className="p-4"><SkeletonTable rows={5} cols={7} /></div>
-          ) : currentExams.length > 0 ? (
-            <Table>
-              <TableHeader className="bg-slate-50 dark:bg-slate-900/50">
-                <TableRow className="border-slate-200 dark:border-slate-800 hover:bg-transparent">
-                  <TableHead className="font-semibold text-slate-900 dark:text-slate-200">Exam Details</TableHead>
-                  <TableHead className="font-semibold text-slate-900 dark:text-slate-200">Subject</TableHead>
-                  <TableHead className="font-semibold text-slate-900 dark:text-slate-200">Duration</TableHead>
-                  <TableHead className="font-semibold text-slate-900 dark:text-slate-200">Mappings</TableHead>
-                  <TableHead className="font-semibold text-slate-900 dark:text-slate-200">Status</TableHead>
-                  <TableHead className="text-right font-semibold text-slate-900 dark:text-slate-200">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {currentExams.map((exam) => (
-                  <TableRow key={exam.id} className="border-slate-200 dark:border-slate-800 transition-colors hover:bg-slate-50 dark:hover:bg-slate-900/50">
-                    <TableCell>
-                      <div className="flex flex-col">
-                        <span className="flex items-center gap-2 font-medium text-slate-900 dark:text-slate-100">{exam.title}{exam.isTestExam && <Badge className="border-0 bg-amber-100 text-amber-700">TEST</Badge>}</span>
-                        <span className="text-xs text-slate-500">{exam.questionCount || 0} Questions • {exam.totalMarks} Marks</span>
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-slate-600 dark:text-slate-400">{exam.subject}</TableCell>
-                    <TableCell className="text-slate-600 dark:text-slate-400">{exam.duration} mins</TableCell>
-                    <TableCell>
-                      <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
-                        <Users className="w-3.5 h-3.5" /> {exam.mappingCount || 0}
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <Badge
-                        variant="secondary"
-                        className={`
-                          ${exam.status === 'Published' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-400' : ''}
-                          ${exam.status === 'Closed' ? 'bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-400' : ''}
-                          ${exam.status === 'Draft' ? 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300' : ''}
-                          font-medium border-0
-                        `}
-                      >
-                        {exam.status}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <DropdownMenu>
-                        <DropdownMenuTrigger className="h-8 w-8 inline-flex items-center justify-center rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 focus:outline-none">
-                          <MoreVertical className="h-4 w-4" />
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-48">
-                          {exam.status === 'Draft' && (
-                            <DropdownMenuItem className="cursor-pointer text-emerald-600 focus:text-emerald-600" onClick={() => handlePublish(exam)}>
-                              <Send className="mr-2 h-4 w-4" /> Publish Exam
-                            </DropdownMenuItem>
-                          )}
-                          {exam.status === 'Published' && (
-                            <>
-                              <DropdownMenuItem className="cursor-pointer" onClick={() => updateExam(exam.id!, { status: 'Draft' })}>
-                                Unpublish Exam
-                              </DropdownMenuItem>
-                              <DropdownMenuItem className="cursor-pointer" onClick={() => updateExam(exam.id!, { status: 'Closed' })}>
-                                Close Exam
-                              </DropdownMenuItem>
-                            </>
-                          )}
-                          <DropdownMenuItem className="cursor-pointer" onClick={() => handlePreview(exam)}>
-                            <Eye className="mr-2 h-4 w-4 text-slate-500" /> Preview
-                          </DropdownMenuItem>
-                          <DropdownMenuItem className="cursor-pointer" onClick={() => handleStudentPreview(exam)}>
-                            <MonitorPlay className="mr-2 h-4 w-4 text-emerald-600" /> Student Portal Preview
-                          </DropdownMenuItem>
-                          <DropdownMenuItem className="cursor-pointer" onClick={() => handleEdit(exam)}>
-                            <Edit className="mr-2 h-4 w-4 text-blue-500" /> Edit Details
-                          </DropdownMenuItem>
-                          <DropdownMenuItem className="cursor-pointer" onClick={() => handleManageQuestions(exam)}>
-                            <ListChecks className="mr-2 h-4 w-4 text-purple-500" /> Manage Questions
-                          </DropdownMenuItem>
-                          <DropdownMenuItem className="cursor-pointer" onClick={() => handleDuplicate(exam)}>
-                            <Copy className="mr-2 h-4 w-4 text-indigo-500" /> {exam.publishedAt ? 'Create Correction Version' : 'Duplicate'}
-                          </DropdownMenuItem>
-                          <DropdownMenuItem className="cursor-pointer" onClick={() => handleEdit(exam)}>
-                            <Settings className="mr-2 h-4 w-4 text-slate-500" /> Configure Rules
-                          </DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem className="cursor-pointer text-red-600 focus:bg-red-50 focus:text-red-600 dark:focus:bg-red-950" onClick={() => handleDeleteClick(exam.id!)}>
-                            <Trash2 className="mr-2 h-4 w-4" /> Delete Exam
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          ) : (
-            <EmptyState 
-              title="No exams found" 
-              description={searchTerm ? `No exams match your search "${searchTerm}".` : "There are currently no exams in the system."}
-              actionLabel={searchTerm ? "Clear Search" : "Create Exam"}
-              onAction={() => searchTerm ? setSearchTerm('') : setEditModalOpen(true)}
-            />
-          )}
-        </div>
-        
-        <Pagination 
-          currentPage={currentPage}
-          pageSize={pageSize}
-          totalRecords={totalRecords}
-          onPageChange={setCurrentPage}
+        <EnterpriseTable
+          columns={columns}
+          dataSource={exams}
+          rowKey={(exam) => exam.id!}
+          loading={isLoading}
+          searchValue={searchTerm}
+          onSearchChange={(value) => { setSearchTerm(value); setPage(1); }}
+          searchPlaceholder="Search exams by title or subject..."
+          emptyText="No exams match the current tab or search."
+          pagination={{ current: page, pageSize, total: examsMeta.total, onChange: (next, size) => { setPage(next); setPageSize(size); }, onShowSizeChange: (_, size) => { setPage(1); setPageSize(size); } }}
+          onChange={(_, __, sorter) => { const active = Array.isArray(sorter) ? sorter[0] : sorter; const field = active?.columnKey ?? active?.field; if (field) { setSortBy(String(field)); setSortOrder(active.order === 'ascend' ? 'asc' : 'desc'); setPage(1); } }}
         />
       </Card>
 

@@ -3,16 +3,25 @@ import { Student, Question, Exam, ExamMapping, Result } from '@/types/admin';
 import { api } from '@/lib/api';
 import { toast } from 'sonner';
 
+export interface ListMeta { page: number; pageSize: number; total: number; totalPages: number; }
+export interface ListQuery { page?: number; pageSize?: number; search?: string; status?: string; accommodation?: string; tab?: string; sortBy?: string; order?: 'asc' | 'desc'; }
+
 interface AdminState {
   students: Student[];
+  studentsMeta: ListMeta;
   questions: Question[];
   exams: Exam[];
+  examsMeta: ListMeta;
+  examCounts: { active: number; test: number; archived: number };
   examMappings: ExamMapping[];
+  examMappingsMeta: ListMeta;
+  examMappingCounts: { active: number; test: number; archived: number };
   results: Result[];
+  resultsMeta: ListMeta;
   isLoading: boolean;
 
   // Students — scoped to a Class
-  fetchStudents: (classId: string) => Promise<void>;
+  fetchStudents: (classId: string, query?: ListQuery) => Promise<void>;
   addStudent: (student: Omit<Student, 'id' | 'createdAt'>) => Promise<void>;
   importStudentsFromFile: (file: File, classId: string) => Promise<number>;
   updateStudent: (id: string, student: Partial<Student>) => Promise<void>;
@@ -20,7 +29,7 @@ interface AdminState {
   sendStudentPasswordReset: (id: string) => Promise<void>;
 
   // Exams
-  fetchExams: () => Promise<void>;
+  fetchExams: (query?: ListQuery) => Promise<void>;
   addExam: (exam: Omit<Exam, 'id'>) => Promise<void>;
   updateExam: (id: string, exam: Partial<Exam>) => Promise<void>;
   deleteExam: (id: string) => Promise<void>;
@@ -35,30 +44,36 @@ interface AdminState {
   deleteQuestion: (examId: string, id: string) => Promise<void>;
 
   // Exam Mappings — assigns an Exam to a Class with a date/time/hall
-  fetchExamMappings: (filter?: { examId?: string; classId?: string }) => Promise<void>;
+  fetchExamMappings: (filter?: ListQuery & { examId?: string; classId?: string }) => Promise<void>;
   addExamMapping: (mapping: Omit<ExamMapping, 'id'> & { confirmOverlap?: boolean }) => Promise<void>;
   updateExamMapping: (id: string, mapping: Partial<ExamMapping> & { confirmOverlap?: boolean }) => Promise<void>;
   deleteExamMapping: (id: string) => Promise<void>;
 
   // Results
-  fetchResults: () => Promise<void>;
+  fetchResults: (query?: ListQuery) => Promise<void>;
   publishResult: (id: string) => Promise<void>;
 }
 
 export const useAdminStore = create<AdminState>()((set, get) => ({
   students: [],
+  studentsMeta: { page: 1, pageSize: 20, total: 0, totalPages: 1 },
   questions: [],
   exams: [],
+  examsMeta: { page: 1, pageSize: 20, total: 0, totalPages: 1 },
+  examCounts: { active: 0, test: 0, archived: 0 },
   examMappings: [],
+  examMappingsMeta: { page: 1, pageSize: 20, total: 0, totalPages: 1 },
+  examMappingCounts: { active: 0, test: 0, archived: 0 },
   results: [],
+  resultsMeta: { page: 1, pageSize: 20, total: 0, totalPages: 1 },
   isLoading: false,
 
   // Students
-  fetchStudents: async (classId) => {
+  fetchStudents: async (classId, query = {}) => {
     set({ isLoading: true });
     try {
-      const { data } = await api.get('/students', { params: { classId } });
-      set({ students: data });
+      const { data } = await api.get('/students', { params: { classId, page: query.page ?? 1, pageSize: query.pageSize ?? 20, ...query } });
+      set({ students: data.data, studentsMeta: data.meta });
     } finally {
       set({ isLoading: false });
     }
@@ -84,8 +99,7 @@ export const useAdminStore = create<AdminState>()((set, get) => ({
       toast.success(`${data.students.length} Students Imported Successfully`);
 
       if (data.errors && data.errors.length > 0) {
-        const err = new Error('Some students could not be imported due to duplicate records.');
-        (err as any).rowErrors = data.errors;
+        const err = Object.assign(new Error('Some students could not be imported due to duplicate records.'), { rowErrors: data.errors });
         throw err;
       }
       return data.students.length;
@@ -123,11 +137,11 @@ export const useAdminStore = create<AdminState>()((set, get) => ({
   },
 
   // Exams
-  fetchExams: async () => {
+  fetchExams: async (query = {}) => {
     set({ isLoading: true });
     try {
-      const { data } = await api.get('/exams');
-      set({ exams: data });
+      const { data } = await api.get('/exams', { params: { page: query.page ?? 1, pageSize: query.pageSize ?? 20, ...query } });
+      set({ exams: data.data, examsMeta: data.meta, examCounts: data.counts || { active: 0, test: 0, archived: 0 } });
     } finally {
       set({ isLoading: false });
     }
@@ -251,11 +265,11 @@ export const useAdminStore = create<AdminState>()((set, get) => ({
   },
 
   // Exam Mappings
-  fetchExamMappings: async (filter) => {
+  fetchExamMappings: async (filter = {}) => {
     set({ isLoading: true });
     try {
-      const { data } = await api.get('/exam-mappings', { params: filter });
-      set({ examMappings: data });
+      const { data } = await api.get('/exam-mappings', { params: { page: filter.page ?? 1, pageSize: filter.pageSize ?? 20, ...filter } });
+      set({ examMappings: data.data, examMappingsMeta: data.meta, examMappingCounts: data.counts || { active: 0, test: 0, archived: 0 } });
     } finally {
       set({ isLoading: false });
     }
@@ -300,11 +314,11 @@ export const useAdminStore = create<AdminState>()((set, get) => ({
   },
 
   // Results
-  fetchResults: async () => {
+  fetchResults: async (query = {}) => {
     set({ isLoading: true });
     try {
-      const { data } = await api.get('/results');
-      set({ results: data });
+      const { data } = await api.get('/results', { params: { page: query.page ?? 1, pageSize: query.pageSize ?? 20, ...query } });
+      set({ results: data.data, resultsMeta: data.meta });
     } finally {
       set({ isLoading: false });
     }

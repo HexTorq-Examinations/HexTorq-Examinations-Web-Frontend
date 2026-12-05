@@ -1,38 +1,67 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useDeferredValue, useEffect, useState } from 'react';
+import type { TableColumnsType } from 'antd';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Card, CardContent } from '@/components/ui/card';
-import { CheckCircle2, Clock, CalendarCheck, FileText, ChevronRight, Download } from 'lucide-react';
+import { CheckCircle2, Clock, CalendarCheck, FileText, Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
+import { EnterpriseTable } from '@/components/common/EnterpriseTable';
 import { useExamStore } from '@/store/examStore';
 import { api } from '@/lib/api';
 import { toast } from 'sonner';
 
+interface CompletedExamRow {
+  key: string;
+  examId: string;
+  title: string;
+  subject: string;
+  dateValue: number;
+  date: string;
+  duration: string;
+  status: 'Submitted' | 'Terminated';
+  isPublished: boolean;
+}
+
 export default function StudentCompletedExams() {
-  const { examHistory, fetchExamHistory } = useExamStore();
+  const {
+    examHistoryPage,
+    examHistoryMeta,
+    examHistorySummary,
+    isExamHistoryLoading,
+    fetchExamHistoryPage,
+  } = useExamStore();
+
+  const [searchTerm, setSearchTerm] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [sortBy, setSortBy] = useState('date');
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
+  const deferredSearch = useDeferredValue(searchTerm);
 
   useEffect(() => {
-    fetchExamHistory();
-  }, [fetchExamHistory]);
+    fetchExamHistoryPage({
+      page,
+      pageSize,
+      search: deferredSearch || undefined,
+      attemptStatus: statusFilter === 'all' ? undefined : statusFilter,
+      sortBy,
+      order: sortOrder,
+    });
+  }, [deferredSearch, fetchExamHistoryPage, page, pageSize, sortBy, sortOrder, statusFilter]);
 
-  const completedExams = (examHistory || []).map((h) => ({
-    id: h.examId,
-    title: h.examTitle || 'Unknown Exam',
-    subject: h.examSubject || 'Unknown',
-    date: new Date(h.date).toLocaleDateString(),
-    duration: h.examDuration ? `${(h.examDuration / 60).toFixed(1)} Hours` : '-',
-    status: h.status === 'TERMINATED' ? 'Terminated' : 'Submitted',
-    isPublished: h.resultStatus === 'Published',
+  const completedExams: CompletedExamRow[] = examHistoryPage.map((history) => ({
+    key: `${history.examId}-${history.date}`,
+    examId: history.examId,
+    title: history.examTitle || 'Unknown Exam',
+    subject: history.examSubject || 'Unknown',
+    dateValue: history.date,
+    date: new Date(history.date).toLocaleDateString(),
+    duration: history.examDuration ? `${(history.examDuration / 60).toFixed(1)} Hours` : '-',
+    status: history.status === 'TERMINATED' ? 'Terminated' : 'Submitted',
+    isPublished: history.resultStatus === 'Published',
   }));
 
   const handleViewDetails = async (examId: string, title: string, isPublished: boolean) => {
@@ -53,25 +82,70 @@ export default function StudentCompletedExams() {
     }
   };
 
-  const totalHours = completedExams.reduce((sum, e) => sum + (parseFloat(e.duration) || 0), 0);
-
-  const metrics = [
-    { title: 'Completed Exams', value: completedExams.length.toString(), icon: CheckCircle2, color: 'text-emerald-600', bg: 'bg-emerald-100' },
-    { title: 'Total Hours Spent', value: totalHours.toFixed(1), icon: Clock, color: 'text-purple-600', bg: 'bg-purple-100' },
-    { title: 'Last Exam Date', value: completedExams[0]?.date || '-', icon: CalendarCheck, color: 'text-blue-600', bg: 'bg-blue-100' },
+  const columns: TableColumnsType<CompletedExamRow> = [
+    {
+      title: 'Exam',
+      dataIndex: 'title',
+      key: 'examTitle',
+      sorter: true,
+      width: 280,
+      render: (value) => <span className="font-semibold">{value}</span>,
+    },
+    { title: 'Subject', dataIndex: 'subject', key: 'examSubject', sorter: true, width: 180 },
+    { title: 'Date', dataIndex: 'date', key: 'date', sorter: true, width: 150 },
+    { title: 'Duration', dataIndex: 'duration', key: 'examDuration', sorter: true, width: 140 },
+    {
+      title: 'Status',
+      dataIndex: 'status',
+      key: 'status',
+      sorter: true,
+      width: 130,
+      render: (status: CompletedExamRow['status']) => (
+        <Badge
+          variant="outline"
+          className={status === 'Submitted'
+            ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-400'
+            : 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-400'}
+        >
+          {status}
+        </Badge>
+      ),
+    },
+    {
+      title: 'Actions',
+      key: 'actions',
+      width: 140,
+      fixed: 'right',
+      align: 'right',
+      render: (_, exam) => (
+        <Button
+          variant="ghost"
+          className="h-8 text-blue-600 hover:bg-blue-50 hover:text-blue-700 dark:hover:bg-blue-950/50"
+          onClick={() => handleViewDetails(exam.examId, exam.title, exam.isPublished)}
+        >
+          <FileText className="mr-2 h-4 w-4" /> {exam.isPublished ? 'Details' : 'Pending'}
+        </Button>
+      ),
+    },
   ];
 
-  const hasCompleted = completedExams.length > 0;
+  const totalHours = examHistorySummary.totalDurationMinutes / 60;
+
+  const metrics = [
+    { title: 'Completed Exams', value: examHistorySummary.totalCompleted.toString(), icon: CheckCircle2, color: 'text-emerald-600', bg: 'bg-emerald-100' },
+    { title: 'Total Hours Spent', value: totalHours.toFixed(1), icon: Clock, color: 'text-purple-600', bg: 'bg-purple-100' },
+    { title: 'Last Exam Date', value: examHistorySummary.lastExamAt ? new Date(examHistorySummary.lastExamAt).toLocaleDateString() : '-', icon: CalendarCheck, color: 'text-blue-600', bg: 'bg-blue-100' },
+  ];
 
   return (
     <div className="space-y-6 pb-10">
-      <PageHeader 
-        title="Completed Exams" 
+      <PageHeader
+        title="Completed Exams"
         description="View examinations that you have successfully submitted."
         breadcrumbs={[{ label: 'Student', href: '/student/dashboard' }, { label: 'Completed Exams' }]}
         showSearch={false}
       />
-      
+
       {/* Metrics Grid */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         {metrics.map((stat, i) => (
@@ -90,71 +164,51 @@ export default function StudentCompletedExams() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-        
+
         {/* Main Content (70%) */}
         <div className="lg:col-span-8 space-y-6">
-          {!hasCompleted ? (
-            <Card className="border-slate-200 dark:border-slate-800 shadow-sm border-dashed text-center">
-              <CardContent className="py-24">
-                <div className="flex flex-col items-center justify-center space-y-4">
-                  <div className="w-20 h-20 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
-                    <CheckCircle2 className="h-10 w-10 text-slate-300" />
-                  </div>
-                  <h3 className="text-xl font-bold text-slate-900 dark:text-slate-100">No Completed Exams</h3>
-                  <p className="text-slate-500 max-w-sm">Your completed examinations will appear here once you successfully submit them.</p>
-                </div>
-              </CardContent>
-            </Card>
-          ) : (
-            <Card className="border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-              <CardContent className="p-0">
-                <Table>
-                  <TableHeader className="bg-slate-50 dark:bg-slate-900/50">
-                    <TableRow>
-                      <TableHead>Exam</TableHead>
-                      <TableHead>Subject</TableHead>
-                      <TableHead>Date</TableHead>
-                      <TableHead>Duration</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead className="text-right">Actions</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {completedExams.map((exam) => (
-                      <TableRow key={exam.id} className="hover:bg-slate-50 dark:hover:bg-slate-900/50">
-                        <TableCell className="font-semibold text-slate-900 dark:text-slate-100">
-                          {exam.title}
-                        </TableCell>
-                        <TableCell className="text-slate-600 dark:text-slate-400">
-                          {exam.subject}
-                        </TableCell>
-                        <TableCell className="text-slate-600 dark:text-slate-400">
-                          {exam.date}
-                        </TableCell>
-                        <TableCell className="text-slate-600 dark:text-slate-400">
-                          {exam.duration}
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-400 dark:border-emerald-900">
-                            {exam.status}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <Button
-                            variant="ghost"
-                            className="h-8 text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-950/50"
-                            onClick={() => handleViewDetails(exam.id, exam.title, exam.isPublished)}
-                          >
-                            <FileText className="mr-2 h-4 w-4" /> {exam.isPublished ? 'Details' : 'Pending'}
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </CardContent>
-            </Card>
-          )}
+          <Card className="border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+            <CardContent className="p-0">
+              <EnterpriseTable
+                columns={columns}
+                dataSource={completedExams}
+                rowKey={(exam) => exam.key}
+                loading={isExamHistoryLoading}
+                searchValue={searchTerm}
+                onSearchChange={(value) => { setSearchTerm(value); setPage(1); }}
+                searchPlaceholder="Search completed exams..."
+                filters={(
+                  <select
+                    aria-label="Filter by submission status"
+                    className="h-9 rounded-md border border-slate-200 bg-background px-3 text-sm dark:border-slate-700"
+                    value={statusFilter}
+                    onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }}
+                  >
+                    <option value="all">All outcomes</option>
+                    <option value="COMPLETED">Submitted</option>
+                    <option value="TERMINATED">Terminated</option>
+                  </select>
+                )}
+                emptyText="No completed exams match the current filters."
+                pagination={{
+                  current: page,
+                  pageSize,
+                  total: examHistoryMeta.total,
+                  onChange: (next, size) => { setPage(next); setPageSize(size); },
+                  onShowSizeChange: (_, size) => { setPage(1); setPageSize(size); },
+                }}
+                onChange={(_, __, sorter) => {
+                  const active = Array.isArray(sorter) ? sorter[0] : sorter;
+                  const field = active?.columnKey ?? active?.field;
+                  if (field) {
+                    setSortBy(String(field));
+                    setSortOrder(active.order === 'ascend' ? 'asc' : 'desc');
+                    setPage(1);
+                  }
+                }}
+              />
+            </CardContent>
+          </Card>
         </div>
 
         {/* Right Sidebar (30%) */}

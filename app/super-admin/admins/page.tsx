@@ -1,16 +1,14 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useDeferredValue, useEffect, useState } from 'react';
+import type { TableColumnsType } from 'antd';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Card, CardContent } from '@/components/ui/card';
-import { Users, UserPlus, UserCheck, Clock, Search, Filter, MoreVertical, Edit, Trash2, Plus, Loader2 } from 'lucide-react';
+import { Users, UserPlus, UserCheck, Clock, MoreVertical, Edit, Trash2, Plus, Loader2 } from 'lucide-react';
 import { ExportMenu } from '@/components/common/ExportMenu';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
-} from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
@@ -22,17 +20,19 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { toast } from 'sonner';
 
 import { useSuperAdminStore, AdminUser } from '@/store/superAdminStore';
+import { EnterpriseTable } from '@/components/common/EnterpriseTable';
 
 const ADMIN_EXPORT_COLUMNS = ['Name', 'Employee ID', 'Email', 'Phone', 'Role', 'Organization', 'Status', 'Last Login'];
 
 export default function AdminsPage() {
-  const { admins, fetchAdmins, addAdmin, updateAdmin, deleteAdmin, organizations, fetchOrganizations, addOrganization, isLoading } = useSuperAdminStore();
+  const { admins, adminsMeta, fetchAdmins, addAdmin, updateAdmin, deleteAdmin, organizations, fetchOrganizations, addOrganization, isLoading } = useSuperAdminStore();
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1); const [pageSize, setPageSize] = useState(20); const [sortBy, setSortBy] = useState('name'); const [order, setOrder] = useState<'asc' | 'desc'>('asc'); const deferredSearch = useDeferredValue(search);
 
   useEffect(() => {
-    fetchAdmins();
     fetchOrganizations();
-  }, [fetchAdmins, fetchOrganizations]);
+  }, [fetchOrganizations]);
+  useEffect(() => { fetchAdmins({ page, pageSize, search: deferredSearch || undefined, sortBy, order }); }, [deferredSearch, fetchAdmins, order, page, pageSize, sortBy]);
   const [addOpen, setAddOpen] = useState(false);
   const [editAdmin, setEditAdmin] = useState<AdminUser | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
@@ -40,14 +40,8 @@ export default function AdminsPage() {
   const [addOrgOpen, setAddOrgOpen] = useState(false);
   const [orgForm, setOrgForm] = useState({ name: '', code: '', adminEmail: '', domain: '' });
 
-  const filtered = admins.filter(a =>
-    a.name.toLowerCase().includes(search.toLowerCase()) ||
-    a.email.toLowerCase().includes(search.toLowerCase()) ||
-    a.employeeId.toLowerCase().includes(search.toLowerCase())
-  );
-
   const stats = [
-    { title: 'Total Admins', value: admins.length.toString(), icon: Users, color: 'text-purple-600', bg: 'bg-purple-100' },
+    { title: 'Total Admins', value: adminsMeta.total.toString(), icon: Users, color: 'text-purple-600', bg: 'bg-purple-100' },
     { title: 'Active Admins', value: admins.filter(a => a.status === 'Active').length.toString(), icon: UserCheck, color: 'text-emerald-600', bg: 'bg-emerald-100' },
     { title: 'New This Month', value: '2', icon: UserPlus, color: 'text-blue-600', bg: 'bg-blue-100' },
     { title: 'Avg. Daily Logins', value: '8.5', icon: Clock, color: 'text-amber-600', bg: 'bg-amber-100' },
@@ -87,8 +81,8 @@ export default function AdminsPage() {
         });
       }
       setAddOpen(false);
-    } catch (error: any) {
-      toast.error(error.response?.data?.message || 'An error occurred. Please try again.');
+    } catch (error) {
+      toast.error(apiErrorMessage(error, 'An error occurred. Please try again.'));
     }
   };
 
@@ -107,14 +101,25 @@ export default function AdminsPage() {
       await addOrganization({ ...orgForm, timezone: 'Asia/Kolkata', plan: 'Basic', status: 'Active' });
       setOrgForm({ name: '', code: '', adminEmail: '', domain: '' });
       setAddOrgOpen(false);
-    } catch (error: any) {
-      toast.error(error.response?.data?.message || 'An error occurred while creating the organization.');
+    } catch (error) {
+      toast.error(apiErrorMessage(error, 'An error occurred while creating the organization.'));
     }
   };
 
   const handleToggleStatus = async (admin: AdminUser) => {
     await updateAdmin(admin.id, { status: admin.status === 'Active' ? 'Inactive' : 'Active' });
   };
+
+  const columns: TableColumnsType<AdminUser> = [
+    { title: 'Admin Name', dataIndex: 'name', key: 'name', sorter: true, render: (name) => <span className="font-semibold">{name}</span> },
+    { title: 'Employee ID', dataIndex: 'employeeId', key: 'employeeId', sorter: true, render: (value) => <span className="font-mono text-xs">{value}</span> },
+    { title: 'Contact', key: 'email', sorter: true, render: (_, admin) => <div className="flex flex-col"><span>{admin.email}</span><span className="text-xs text-slate-500">{admin.phone}</span></div> },
+    { title: 'Role', dataIndex: 'role', key: 'role', sorter: true, render: (role) => <Badge variant="outline" className="bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950 dark:text-purple-400">{role}</Badge> },
+    { title: 'Organization', dataIndex: 'organizationName', key: 'organizationName', render: (value) => value || '—' },
+    { title: 'Status', dataIndex: 'status', key: 'status', sorter: true, render: (status) => <Badge variant="outline" className={status === 'Active' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-700 border-slate-200'}>{status}</Badge> },
+    { title: 'Last Login', dataIndex: 'lastLogin', key: 'lastLogin', sorter: true },
+    { title: 'Actions', key: 'actions', fixed: 'right', align: 'right', render: (_, admin) => <DropdownMenu><DropdownMenuTrigger className="inline-flex h-8 w-8 items-center justify-center rounded-md hover:bg-slate-100 dark:hover:bg-slate-800"><MoreVertical className="h-4 w-4" /></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem onClick={() => openEdit(admin)} className="cursor-pointer"><Edit className="mr-2 h-4 w-4 text-blue-600" />Edit</DropdownMenuItem><DropdownMenuItem onClick={() => handleToggleStatus(admin)} className="cursor-pointer"><UserCheck className="mr-2 h-4 w-4 text-emerald-600" />{admin.status === 'Active' ? 'Deactivate' : 'Activate'}</DropdownMenuItem><DropdownMenuSeparator /><DropdownMenuItem onClick={() => setDeleteId(admin.id)} className="cursor-pointer text-red-600"><Trash2 className="mr-2 h-4 w-4" />Delete</DropdownMenuItem></DropdownMenuContent></DropdownMenu> },
+  ];
 
   return (
     <div className="space-y-6 pb-10">
@@ -152,97 +157,10 @@ export default function AdminsPage() {
 
       {/* Table */}
       <Card className="border-slate-200 dark:border-slate-800 shadow-sm">
-        <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-2 flex-1">
-            <div className="relative max-w-sm w-full">
-              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-500" />
-              <Input
-                type="text"
-                placeholder="Search admins..."
-                value={search}
-                onChange={e => setSearch(e.target.value)}
-                className="pl-9 bg-slate-50 dark:bg-slate-900/50"
-              />
-            </div>
-          </div>
-          <ExportMenu
-            exportKey="admins"
-            endpoint="/admins/export"
-            columns={ADMIN_EXPORT_COLUMNS}
-            filename="admins"
-            disabled={admins.length === 0}
-          />
-        </div>
-
         <CardContent className="p-0">
-          <Table>
-            <TableHeader className="bg-slate-50 dark:bg-slate-900/50">
-              <TableRow>
-                <TableHead className="w-[200px]">Admin Name</TableHead>
-                <TableHead>Employee ID</TableHead>
-                <TableHead>Contact Info</TableHead>
-                <TableHead>Role</TableHead>
-                <TableHead>Organization</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Last Login</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filtered.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={8} className="text-center py-12 text-slate-400">No admins found matching your search.</TableCell>
-                </TableRow>
-              ) : filtered.map((admin) => (
-                <TableRow key={admin.id} className="hover:bg-slate-50 dark:hover:bg-slate-900/50">
-                  <TableCell className="font-semibold text-slate-900 dark:text-slate-100">{admin.name}</TableCell>
-                  <TableCell className="text-slate-500 font-mono text-xs">{admin.employeeId}</TableCell>
-                  <TableCell>
-                    <div className="flex flex-col">
-                      <span className="text-sm text-slate-900 dark:text-slate-100">{admin.email}</span>
-                      <span className="text-xs text-slate-500">{admin.phone}</span>
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant="outline" className="bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950 dark:text-purple-400">{admin.role}</Badge>
-                  </TableCell>
-                  <TableCell className="text-slate-600 dark:text-slate-400 text-sm">{admin.organizationName || '—'}</TableCell>
-                  <TableCell>
-                    <Badge variant="outline" className={admin.status === 'Active' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-700 border-slate-200'}>
-                      {admin.status}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="text-slate-500 text-sm">{admin.lastLogin}</TableCell>
-                  <TableCell className="text-right">
-                    <DropdownMenu>
-                      <DropdownMenuTrigger className="inline-flex items-center justify-center h-8 w-8 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800">
-                        <MoreVertical className="h-4 w-4" />
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem onClick={() => openEdit(admin)} className="cursor-pointer">
-                          <Edit className="mr-2 h-4 w-4 text-blue-600" /><span>Edit</span>
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => handleToggleStatus(admin)} className="cursor-pointer">
-                          <UserCheck className="mr-2 h-4 w-4 text-emerald-600" />
-                          <span>{admin.status === 'Active' ? 'Deactivate' : 'Activate'}</span>
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem onClick={() => setDeleteId(admin.id)} className="cursor-pointer text-red-600 focus:text-red-700">
-                          <Trash2 className="mr-2 h-4 w-4" /><span>Delete</span>
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+          <EnterpriseTable columns={columns} dataSource={admins} rowKey="id" loading={isLoading} searchValue={search} onSearchChange={(value) => { setSearch(value); setPage(1); }} searchPlaceholder="Search admins by name, email, or ID..." actions={<ExportMenu exportKey="admins" endpoint="/admins/export" columns={ADMIN_EXPORT_COLUMNS} filename="admins" disabled={!adminsMeta.total} />} pagination={{ current: page, pageSize, total: adminsMeta.total, onChange: (next, size) => { setPage(next); setPageSize(size); }, onShowSizeChange: (_, size) => { setPage(1); setPageSize(size); } }} onChange={(_, __, sorter) => { const active = Array.isArray(sorter) ? sorter[0] : sorter; const field = active?.columnKey ?? active?.field; if (field) { setSortBy(String(field)); setOrder(active.order === 'ascend' ? 'asc' : 'desc'); setPage(1); } }} />
         </CardContent>
       </Card>
-
-      <div className="flex justify-between items-center">
-        <p className="text-sm text-slate-500">Showing {filtered.length} of {admins.length} entries</p>
-      </div>
 
       {/* Add/Edit Admin Modal */}
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
@@ -362,3 +280,10 @@ export default function AdminsPage() {
     </div>
   );
 }
+const apiErrorMessage = (error: unknown, fallback: string) => {
+  if (typeof error === 'object' && error !== null && 'response' in error) {
+    const response = (error as { response?: { data?: { message?: unknown } } }).response;
+    if (typeof response?.data?.message === 'string') return response.data.message;
+  }
+  return fallback;
+};

@@ -1,21 +1,13 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useDeferredValue, useEffect, useState } from 'react';
+import type { TableColumnsType } from 'antd';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Input } from '@/components/ui/input';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { Pagination } from '@/components/common/Pagination';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -23,30 +15,21 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { MoreVertical, Edit, Trash2, CalendarPlus, MapPin, Search } from 'lucide-react';
+import { MoreVertical, Edit, Trash2, CalendarPlus, MapPin } from 'lucide-react';
 import { useAdminStore } from '@/store/adminStore';
 import { ExamMapping, Exam } from '@/types/admin';
-import { EmptyState } from '@/components/common/EmptyState';
-import { SkeletonTable } from '@/components/common/SkeletonTable';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { ExamMappingFormModal } from './modals/ExamMappingFormModal';
 import { ExportMenu } from '@/components/common/ExportMenu';
+import { EnterpriseTable } from '@/components/common/EnterpriseTable';
 
 const MAPPING_EXPORT_COLUMNS = ['Exam', 'Class', 'Date', 'Start Time', 'End Time', 'Timezone', 'Hall', 'Status', 'Grace (min)'];
 const PAGE_SIZE = 10;
 
 type ListTab = 'active' | 'test' | 'archived';
 
-// A mapping is "done" once its exam window (including grace) has actually
-// passed — not a calendar-day buffer, the real end of the scheduled window.
-const isMappingArchived = (mapping: ExamMapping) => {
-  if (!mapping.endAt) return false;
-  const deadline = new Date(mapping.endAt).getTime() + (mapping.graceMinutes || 0) * 60 * 1000;
-  return Date.now() > deadline;
-};
-
 export function ExamMappingView() {
-  const { exams, examMappings, isLoading, fetchExams, fetchExamMappings, deleteExamMapping } = useAdminStore();
+  const { exams, examMappings, examMappingsMeta, examMappingCounts, isLoading, fetchExams, fetchExamMappings, deleteExamMapping } = useAdminStore();
 
   const [formOpen, setFormOpen] = useState(false);
   const [selectedExamId, setSelectedExamId] = useState('');
@@ -61,11 +44,17 @@ export function ExamMappingView() {
   const [mappingTab, setMappingTab] = useState<ListTab>('active');
   const [mappingSearch, setMappingSearch] = useState('');
   const [mappingPage, setMappingPage] = useState(1);
+  const [mappingPageSize, setMappingPageSize] = useState(20);
+  const [mappingSortBy, setMappingSortBy] = useState('date');
+  const [mappingSortOrder, setMappingSortOrder] = useState<'asc' | 'desc'>('asc');
+  const deferredMappingSearch = useDeferredValue(mappingSearch);
 
   useEffect(() => {
     fetchExams();
-    fetchExamMappings();
-  }, [fetchExams, fetchExamMappings]);
+  }, [fetchExams]);
+  useEffect(() => {
+    fetchExamMappings({ page: mappingPage, pageSize: mappingPageSize, search: deferredMappingSearch || undefined, tab: mappingTab, sortBy: mappingSortBy, order: mappingSortOrder });
+  }, [deferredMappingSearch, fetchExamMappings, mappingPage, mappingPageSize, mappingSortBy, mappingSortOrder, mappingTab]);
 
   const selectedExam = exams.find((e) => e.id === selectedExamId) || null;
   const publishedExams = exams.filter((exam) => exam.status === 'Published');
@@ -76,24 +65,8 @@ export function ExamMappingView() {
   const examStartIndex = (examPage - 1) * PAGE_SIZE;
   const currentExams = examsByTab.slice(examStartIndex, examStartIndex + PAGE_SIZE);
 
-  const mappingsByTab = examMappings.filter((m) => {
-    if (mappingTab === 'test') return !!m.examIsTest;
-    if (mappingTab === 'archived') return !m.examIsTest && isMappingArchived(m);
-    return !m.examIsTest && !isMappingArchived(m);
-  });
-  const mappingTestCount = examMappings.filter((m) => m.examIsTest).length;
-  const mappingArchivedCount = examMappings.filter((m) => !m.examIsTest && isMappingArchived(m)).length;
-  const filteredMappings = mappingsByTab.filter((m) =>
-    !mappingSearch
-    || m.examTitle?.toLowerCase().includes(mappingSearch.toLowerCase())
-    || m.className?.toLowerCase().includes(mappingSearch.toLowerCase())
-  );
-  const mappingTotalRecords = filteredMappings.length;
-  const mappingStartIndex = (mappingPage - 1) * PAGE_SIZE;
-  const currentMappings = filteredMappings.slice(mappingStartIndex, mappingStartIndex + PAGE_SIZE);
-
-  useEffect(() => { setExamPage(1); }, [examTab]);
-  useEffect(() => { setMappingPage(1); }, [mappingTab, mappingSearch]);
+  const mappingTestCount = examMappingCounts.test;
+  const mappingArchivedCount = examMappingCounts.archived;
 
   const handleMap = (examId: string) => {
     setSelectedExamId(examId);
@@ -119,6 +92,16 @@ export function ExamMappingView() {
       setMappingToDelete(null);
     }
   };
+
+  const mappingColumns: TableColumnsType<ExamMapping> = [
+    { title: 'Exam', dataIndex: 'examTitle', key: 'examTitle', sorter: true, width: 240, render: (value) => <span className="font-medium">{value}</span> },
+    { title: 'Class', dataIndex: 'className', key: 'className', sorter: true, width: 180 },
+    { title: 'Date', dataIndex: 'date', key: 'date', sorter: true, width: 140, render: (value) => new Date(value).toLocaleDateString() },
+    { title: 'Time', key: 'time', width: 170, render: (_, mapping) => `${mapping.startTime} – ${mapping.endTime}` },
+    { title: 'Hall', dataIndex: 'hall', key: 'hall', sorter: true, width: 180, render: (hall) => <span className="flex items-center gap-1.5"><MapPin className="h-3.5 w-3.5" />{hall}</span> },
+    { title: 'Status', dataIndex: 'status', key: 'status', sorter: true, width: 130, render: (status) => <Badge variant="secondary" className="border-0 bg-blue-100 font-medium text-blue-700 dark:bg-blue-500/20 dark:text-blue-400">{status}</Badge> },
+    { title: 'Actions', key: 'actions', width: 90, fixed: 'right', align: 'right', render: (_, mapping) => <DropdownMenu><DropdownMenuTrigger className="inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"><MoreVertical className="h-4 w-4" /></DropdownMenuTrigger><DropdownMenuContent align="end" className="w-40"><DropdownMenuItem className="cursor-pointer" onClick={() => handleEdit(mapping)}><Edit className="mr-2 h-4 w-4 text-blue-500" />Edit</DropdownMenuItem><DropdownMenuSeparator /><DropdownMenuItem className="cursor-pointer text-red-600" onClick={() => handleDeleteClick(mapping.id!)}><Trash2 className="mr-2 h-4 w-4" />Remove</DropdownMenuItem></DropdownMenuContent></DropdownMenu> },
+  ];
 
   const renderExamCard = (exam: Exam) => (
     <div key={exam.id} className="p-4 rounded-lg border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
@@ -153,7 +136,7 @@ export function ExamMappingView() {
       {/* Exams available to map */}
       <Card className="border-slate-200 dark:border-slate-800 shadow-sm">
         <CardContent className="p-6 space-y-4">
-          <Tabs value={examTab} onValueChange={(v) => setExamTab(v as 'active' | 'test')}>
+          <Tabs value={examTab} onValueChange={(v) => { setExamTab(v as 'active' | 'test'); setExamPage(1); }}>
             <div className="flex items-center justify-between">
               <h3 className="font-semibold text-slate-900 dark:text-slate-100">Exams</h3>
               <TabsList>
@@ -183,20 +166,9 @@ export function ExamMappingView() {
 
       {/* Existing mappings */}
       <Card className="border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col">
-        <div className="px-6 pt-6 space-y-4">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <h3 className="font-semibold text-slate-900 dark:text-slate-100">Scheduled Mappings</h3>
-            <div className="relative w-full sm:w-64">
-              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
-              <Input
-                value={mappingSearch}
-                onChange={(e) => setMappingSearch(e.target.value)}
-                placeholder="Search exam or class..."
-                className="pl-8"
-              />
-            </div>
-          </div>
-          <Tabs value={mappingTab} onValueChange={(v) => setMappingTab(v as ListTab)}>
+        <div className="px-6 pt-6">
+          <h3 className="font-semibold text-slate-900 dark:text-slate-100">Scheduled Mappings</h3>
+          <Tabs value={mappingTab} onValueChange={(v) => { setMappingTab(v as ListTab); setMappingPage(1); }}>
             <TabsList>
               <TabsTrigger value="active">Active</TabsTrigger>
               <TabsTrigger value="test">Test Exams{mappingTestCount > 0 ? ` (${mappingTestCount})` : ''}</TabsTrigger>
@@ -204,67 +176,18 @@ export function ExamMappingView() {
             </TabsList>
           </Tabs>
         </div>
-        <div className="overflow-x-auto mt-4">
-          {isLoading ? (
-            <div className="p-4"><SkeletonTable rows={5} cols={6} /></div>
-          ) : currentMappings.length > 0 ? (
-            <>
-              <Table>
-                <TableHeader className="bg-slate-50 dark:bg-slate-900/50">
-                  <TableRow className="border-slate-200 dark:border-slate-800 hover:bg-transparent">
-                    <TableHead className="font-semibold text-slate-900 dark:text-slate-200">Exam</TableHead>
-                    <TableHead className="font-semibold text-slate-900 dark:text-slate-200">Class</TableHead>
-                    <TableHead className="font-semibold text-slate-900 dark:text-slate-200">Date</TableHead>
-                    <TableHead className="font-semibold text-slate-900 dark:text-slate-200">Time</TableHead>
-                    <TableHead className="font-semibold text-slate-900 dark:text-slate-200">Hall</TableHead>
-                    <TableHead className="font-semibold text-slate-900 dark:text-slate-200">Status</TableHead>
-                    <TableHead className="text-right font-semibold text-slate-900 dark:text-slate-200">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {currentMappings.map((mapping) => (
-                    <TableRow key={mapping.id} className="border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-900/50">
-                      <TableCell className="font-medium text-slate-900 dark:text-slate-100">{mapping.examTitle}</TableCell>
-                      <TableCell className="text-slate-600 dark:text-slate-400">{mapping.className}</TableCell>
-                      <TableCell className="text-slate-600 dark:text-slate-400">{new Date(mapping.date).toLocaleDateString()}</TableCell>
-                      <TableCell className="text-slate-600 dark:text-slate-400">{mapping.startTime} - {mapping.endTime}</TableCell>
-                      <TableCell className="text-slate-600 dark:text-slate-400">
-                        <div className="flex items-center gap-1.5"><MapPin className="w-3.5 h-3.5" /> {mapping.hall}</div>
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant="secondary" className="font-medium border-0 bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-400">
-                          {mapping.status}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <DropdownMenu>
-                          <DropdownMenuTrigger className="h-8 w-8 inline-flex items-center justify-center rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 focus:outline-none">
-                            <MoreVertical className="h-4 w-4" />
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="w-40">
-                            <DropdownMenuItem className="cursor-pointer" onClick={() => handleEdit(mapping)}>
-                              <Edit className="mr-2 h-4 w-4 text-blue-500" /> Edit
-                            </DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem className="cursor-pointer text-red-600 focus:bg-red-50 focus:text-red-600 dark:focus:bg-red-950" onClick={() => handleDeleteClick(mapping.id!)}>
-                              <Trash2 className="mr-2 h-4 w-4" /> Remove
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-              <Pagination currentPage={mappingPage} totalRecords={mappingTotalRecords} pageSize={PAGE_SIZE} onPageChange={setMappingPage} />
-            </>
-          ) : (
-            <EmptyState
-              title={mappingTab === 'archived' ? 'No archived mappings' : mappingTab === 'test' ? 'No test exam mappings' : 'No exam mappings yet'}
-              description={mappingTab === 'active' ? 'Map an exam to a class above to schedule it for real students.' : 'Nothing here yet.'}
-            />
-          )}
-        </div>
+        <EnterpriseTable
+          columns={mappingColumns}
+          dataSource={examMappings}
+          rowKey={(mapping) => mapping.id!}
+          loading={isLoading}
+          searchValue={mappingSearch}
+          onSearchChange={(value) => { setMappingSearch(value); setMappingPage(1); }}
+          searchPlaceholder="Search by exam, class, or hall..."
+          emptyText={mappingTab === 'active' ? 'No active mappings. Map an exam to a class above.' : 'No mappings in this view.'}
+          pagination={{ current: mappingPage, pageSize: mappingPageSize, total: examMappingsMeta.total, onChange: (next, size) => { setMappingPage(next); setMappingPageSize(size); }, onShowSizeChange: (_, size) => { setMappingPage(1); setMappingPageSize(size); } }}
+          onChange={(_, __, sorter) => { const active = Array.isArray(sorter) ? sorter[0] : sorter; const field = active?.columnKey ?? active?.field; if (field) { setMappingSortBy(String(field)); setMappingSortOrder(active.order === 'ascend' ? 'asc' : 'desc'); setMappingPage(1); } }}
+        />
       </Card>
 
       <ExamMappingFormModal

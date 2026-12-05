@@ -1,18 +1,11 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useDeferredValue } from 'react';
+import type { TableColumnsType } from 'antd';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Card, CardContent } from '@/components/ui/card';
 import { Users, GraduationCap, ClipboardCheck, UserPlus, MoreVertical, Edit, Trash2, Eye, Plus, UploadCloud, KeyRound } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import {
   DropdownMenu,
@@ -23,15 +16,11 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { useAdminStore } from '@/store/adminStore';
 import { Student } from '@/types/admin';
-import { Pagination } from '@/components/common/Pagination';
-import { EmptyState } from '@/components/common/EmptyState';
-import { SkeletonTable } from '@/components/common/SkeletonTable';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { StudentFormModal } from './modals/StudentFormModal';
 import { FileImportStudentsModal } from './modals/FileImportStudentsModal';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { toast } from 'sonner';
 import { ExportMenu } from '@/components/common/ExportMenu';
+import { EnterpriseTable } from '@/components/common/EnterpriseTable';
 
 const STUDENT_EXPORT_COLUMNS = ['Register Number', 'Name', 'Email', 'Phone', 'Status', 'Extra Time (min)', 'Accessibility Notes'];
 
@@ -45,14 +34,16 @@ interface StudentsViewProps {
 
 export function StudentsView({ role, classId, className, onBack, breadcrumbs }: StudentsViewProps) {
   const isSuperAdmin = role === 'super-admin';
-  const { students, isLoading, fetchStudents, deleteStudent, sendStudentPasswordReset } = useAdminStore();
+  const { students, studentsMeta, isLoading, fetchStudents, deleteStudent, sendStudentPasswordReset } = useAdminStore();
 
   const [searchTerm, setSearchTerm] = useState('');
-  const [currentPage, setCurrentPage] = useState(1);
-  const [showFilters, setShowFilters] = useState(false);
   const [statusFilter, setStatusFilter] = useState('all');
   const [accommodationFilter, setAccommodationFilter] = useState('all');
-  const pageSize = 10;
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [sortBy, setSortBy] = useState('registerNumber');
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
+  const deferredSearch = useDeferredValue(searchTerm);
 
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [studentToEdit, setStudentToEdit] = useState<Student | null>(null);
@@ -63,35 +54,16 @@ export function StudentsView({ role, classId, className, onBack, breadcrumbs }: 
   const [studentToDelete, setStudentToDelete] = useState<string | null>(null);
 
   useEffect(() => {
-    if (classId) fetchStudents(classId);
-  }, [classId, fetchStudents]);
+    if (classId) fetchStudents(classId, { page, pageSize, search: deferredSearch || undefined, status: statusFilter === 'all' ? undefined : statusFilter, accommodation: accommodationFilter === 'all' ? undefined : accommodationFilter, sortBy, order: sortOrder });
+  }, [classId, deferredSearch, fetchStudents, page, pageSize, sortBy, sortOrder, statusFilter, accommodationFilter]);
 
   const handleAdd = () => {
     setStudentToEdit(null);
     setEditModalOpen(true);
   };
 
-  // Filtering
-  const filteredStudents = students.filter(s => {
-    const query = searchTerm.trim().toLowerCase();
-    const matchesSearch = !query || [s.name, s.registerNumber, s.email, s.phone]
-      .some(value => (value || '').toLowerCase().includes(query));
-    const matchesStatus = statusFilter === 'all' || s.status === statusFilter;
-    const hasAccommodation = (s.extraTimeMinutes || 0) > 0 || !!s.accessibilityNotes?.trim();
-    const matchesAccommodation = accommodationFilter === 'all'
-      || (accommodationFilter === 'yes' ? hasAccommodation : !hasAccommodation);
-    return matchesSearch && matchesStatus && matchesAccommodation;
-  });
-
-  useEffect(() => { setCurrentPage(1); }, [searchTerm, statusFilter, accommodationFilter]);
-
-  // Pagination
-  const totalRecords = filteredStudents.length;
-  const startIndex = (currentPage - 1) * pageSize;
-  const currentStudents = filteredStudents.slice(startIndex, startIndex + pageSize);
-
   const stats = [
-    { title: 'Total Students', value: students.length, icon: Users, color: 'text-blue-600', bg: 'bg-blue-100' },
+    { title: 'Total Students', value: studentsMeta.total, icon: Users, color: 'text-blue-600', bg: 'bg-blue-100' },
     { title: 'Active Students', value: students.filter(s => s.status === 'Active').length, icon: GraduationCap, color: 'text-emerald-600', bg: 'bg-emerald-100' },
     { title: 'Suspended', value: students.filter(s => s.status === 'Suspended').length, icon: ClipboardCheck, color: 'text-red-600', bg: 'bg-red-100' },
     { 
@@ -127,6 +99,29 @@ export function StudentsView({ role, classId, className, onBack, breadcrumbs }: 
     }
   };
 
+  const columns: TableColumnsType<Student> = [
+    {
+      title: 'Register No.', dataIndex: 'registerNumber', key: 'registerNumber', width: 150,
+      sorter: true,
+      render: (value: string) => <span className="font-medium">{value}</span>,
+    },
+    {
+      title: 'Student', key: 'name', width: 280,
+      sorter: true,
+      render: (_, student) => <div className="flex flex-col"><span className="font-medium">{student.name}</span><span className="text-xs text-slate-500">{student.email}</span></div>,
+    },
+    { title: 'Contact', dataIndex: 'phone', key: 'phone', width: 180, sorter: true },
+    {
+      title: 'Status', dataIndex: 'status', key: 'status', width: 140,
+      sorter: true,
+      render: (status: Student['status']) => <Badge variant="secondary" className={`${status === 'Active' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-400' : status === 'Suspended' ? 'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-400' : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'} border-0 font-medium`}>{status}</Badge>,
+    },
+    {
+      title: 'Actions', key: 'actions', width: 96, fixed: 'right', align: 'right',
+      render: (_, student) => <DropdownMenu><DropdownMenuTrigger className="inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 focus:outline-none dark:hover:bg-slate-800"><MoreVertical className="h-4 w-4" /></DropdownMenuTrigger><DropdownMenuContent align="end" className="w-48"><DropdownMenuItem className="cursor-pointer"><Eye className="mr-2 h-4 w-4 text-slate-500" /> View Profile</DropdownMenuItem><DropdownMenuItem className="cursor-pointer" onClick={() => handleEdit(student)}><Edit className="mr-2 h-4 w-4 text-blue-500" /> Edit Student</DropdownMenuItem><DropdownMenuItem className="cursor-pointer" onClick={() => sendStudentPasswordReset(student.id!)}><KeyRound className="mr-2 h-4 w-4 text-amber-500" /> Send Password Reset</DropdownMenuItem><DropdownMenuSeparator /><DropdownMenuItem className="cursor-pointer text-red-600 focus:bg-red-50 focus:text-red-600 dark:focus:bg-red-950" onClick={() => handleDeleteClick(student.id!)}><Trash2 className="mr-2 h-4 w-4" /> Delete Record</DropdownMenuItem></DropdownMenuContent></DropdownMenu>,
+    },
+  ];
+
   return (
     <div className="space-y-6 pb-10">
       <PageHeader
@@ -136,9 +131,7 @@ export function StudentsView({ role, classId, className, onBack, breadcrumbs }: 
           { label: isSuperAdmin ? 'Super Admin' : 'Admin', href: `/${role}/dashboard` },
           { label: 'Students' }
         ]}
-        showSearch={true}
-        onSearch={setSearchTerm}
-        onFilter={() => setShowFilters(value => !value)}
+        showSearch={false}
         actions={
           <div className="flex gap-3">
             {onBack && (
@@ -164,29 +157,6 @@ export function StudentsView({ role, classId, className, onBack, breadcrumbs }: 
         }
       />
 
-      {showFilters && (
-        <Card className="border-slate-200 dark:border-slate-800">
-          <CardContent className="flex flex-col gap-4 p-4 sm:flex-row sm:items-end">
-            <div className="w-full sm:w-56">
-              <label className="mb-2 block text-sm font-medium" htmlFor="student-status-filter">Status</label>
-              <Select value={statusFilter} onValueChange={value => value && setStatusFilter(value)}>
-                <SelectTrigger id="student-status-filter"><SelectValue placeholder="Select status" /></SelectTrigger>
-                <SelectContent><SelectItem value="all">All statuses</SelectItem><SelectItem value="Active">Active</SelectItem><SelectItem value="Inactive">Inactive</SelectItem><SelectItem value="Suspended">Suspended</SelectItem></SelectContent>
-              </Select>
-            </div>
-            <div className="w-full sm:w-64">
-              <label className="mb-2 block text-sm font-medium" htmlFor="student-accommodation-filter">Accommodation</label>
-              <Select value={accommodationFilter} onValueChange={value => value && setAccommodationFilter(value)}>
-                <SelectTrigger id="student-accommodation-filter"><SelectValue placeholder="Select accommodation" /></SelectTrigger>
-                <SelectContent><SelectItem value="all">All students</SelectItem><SelectItem value="yes">Has accommodation</SelectItem><SelectItem value="no">No accommodation</SelectItem></SelectContent>
-              </Select>
-            </div>
-            <Button type="button" variant="ghost" onClick={() => { setStatusFilter('all'); setAccommodationFilter('all'); }}>Clear filters</Button>
-            <span className="text-sm text-slate-500 sm:ml-auto" aria-live="polite">{filteredStudents.length} result{filteredStudents.length === 1 ? '' : 's'}</span>
-          </CardContent>
-        </Card>
-      )}
-      
       {/* Metrics Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-6">
         {stats.map((stat, i) => (
@@ -206,85 +176,26 @@ export function StudentsView({ role, classId, className, onBack, breadcrumbs }: 
 
       {/* Main Table Area */}
       <Card className="border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col">
-        <div className="overflow-x-auto">
-          {isLoading ? (
-            <div className="p-4"><SkeletonTable rows={5} cols={7} /></div>
-          ) : currentStudents.length > 0 ? (
-            <Table>
-              <TableHeader className="bg-slate-50 dark:bg-slate-900/50">
-                <TableRow className="border-slate-200 dark:border-slate-800 hover:bg-transparent">
-                  <TableHead className="font-semibold text-slate-900 dark:text-slate-200">Register No</TableHead>
-                  <TableHead className="font-semibold text-slate-900 dark:text-slate-200">Name</TableHead>
-                  <TableHead className="font-semibold text-slate-900 dark:text-slate-200">Contact</TableHead>
-                  <TableHead className="font-semibold text-slate-900 dark:text-slate-200">Status</TableHead>
-                  <TableHead className="text-right font-semibold text-slate-900 dark:text-slate-200">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {currentStudents.map((student) => (
-                  <TableRow key={student.id} className="border-slate-200 dark:border-slate-800 transition-colors hover:bg-slate-50 dark:hover:bg-slate-900/50">
-                    <TableCell className="font-medium text-slate-900 dark:text-slate-100">{student.registerNumber}</TableCell>
-                    <TableCell>
-                      <div className="flex flex-col">
-                        <span className="font-medium text-slate-900 dark:text-slate-100">{student.name}</span>
-                        <span className="text-xs text-slate-500">{student.email}</span>
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-slate-600 dark:text-slate-400">{student.phone}</TableCell>
-                    <TableCell>
-                      <Badge 
-                        variant="secondary"
-                        className={`
-                          ${student.status === 'Active' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-400' : ''}
-                          ${student.status === 'Inactive' ? 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300' : ''}
-                          ${student.status === 'Suspended' ? 'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-400' : ''}
-                          font-medium border-0
-                        `}
-                      >
-                        {student.status}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <DropdownMenu>
-                        <DropdownMenuTrigger className="h-8 w-8 inline-flex items-center justify-center rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 focus:outline-none">
-                          <MoreVertical className="h-4 w-4" />
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-48">
-                          <DropdownMenuItem className="cursor-pointer">
-                            <Eye className="mr-2 h-4 w-4 text-slate-500" /> View Profile
-                          </DropdownMenuItem>
-                          <DropdownMenuItem className="cursor-pointer" onClick={() => handleEdit(student)}>
-                            <Edit className="mr-2 h-4 w-4 text-blue-500" /> Edit Student
-                          </DropdownMenuItem>
-                          <DropdownMenuItem className="cursor-pointer" onClick={() => sendStudentPasswordReset(student.id!)}>
-                            <KeyRound className="mr-2 h-4 w-4 text-amber-500" /> Send Password Reset
-                          </DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem className="cursor-pointer text-red-600 focus:bg-red-50 focus:text-red-600 dark:focus:bg-red-950" onClick={() => handleDeleteClick(student.id!)}>
-                            <Trash2 className="mr-2 h-4 w-4" /> Delete Record
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          ) : (
-            <EmptyState 
-              title="No students found" 
-              description={searchTerm ? `No students match your search "${searchTerm}".` : "There are currently no students registered in the system."}
-              actionLabel={searchTerm ? "Clear Search" : "Add Student"}
-              onAction={() => searchTerm ? setSearchTerm('') : setEditModalOpen(true)}
-            />
-          )}
-        </div>
-        
-        <Pagination 
-          currentPage={currentPage}
-          pageSize={pageSize}
-          totalRecords={totalRecords}
-          onPageChange={setCurrentPage}
+        <EnterpriseTable
+          columns={columns}
+          dataSource={students}
+          rowKey={(student) => student.id || student.registerNumber}
+          loading={isLoading}
+          searchValue={searchTerm}
+          onSearchChange={(value) => { setSearchTerm(value); setPage(1); }}
+          searchPlaceholder="Search name, register no., email, or phone..."
+          filters={<><select aria-label="Filter students by status" className="h-9 rounded-md border border-slate-200 bg-background px-3 text-sm dark:border-slate-700" value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }}><option value="all">All statuses</option><option value="Active">Active</option><option value="Inactive">Inactive</option><option value="Suspended">Suspended</option></select><select aria-label="Filter students by accommodation" className="h-9 rounded-md border border-slate-200 bg-background px-3 text-sm dark:border-slate-700" value={accommodationFilter} onChange={(event) => { setAccommodationFilter(event.target.value); setPage(1); }}><option value="all">All students</option><option value="yes">Has accommodation</option><option value="no">No accommodation</option></select></>}
+          emptyText="No students match the current search or filters."
+          pagination={{ current: page, pageSize, total: studentsMeta.total, onChange: (nextPage, nextPageSize) => { setPage(nextPage); setPageSize(nextPageSize); }, showSizeChanger: true, onShowSizeChange: (_, nextPageSize) => { setPage(1); setPageSize(nextPageSize); } }}
+          onChange={(_, __, sorter) => {
+            const activeSorter = Array.isArray(sorter) ? sorter[0] : sorter;
+            const field = activeSorter?.columnKey ?? activeSorter?.field;
+            if (field) {
+              setSortBy(String(field));
+              setSortOrder(activeSorter.order === 'ascend' ? 'asc' : 'desc');
+              setPage(1);
+            }
+          }}
         />
       </Card>
 

@@ -1,18 +1,11 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useDeferredValue, useState, useEffect } from 'react';
+import type { TableColumnsType } from 'antd';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { FileBarChart, Trophy, TrendingUp, AlertTriangle, Download, Eye, Share2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { 
   BarChart, 
@@ -27,13 +20,12 @@ import {
   Cell
 } from 'recharts';
 import { useAdminStore } from '@/store/adminStore';
-import { Pagination } from '@/components/common/Pagination';
-import { EmptyState } from '@/components/common/EmptyState';
-import { SkeletonTable } from '@/components/common/SkeletonTable';
+import type { Result } from '@/types/admin';
 import { api } from '@/lib/api';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { sanitizeQuestionOptions, simplifyImportedDateOption } from '@/lib/questionOptions';
 import { ExportMenu } from '@/components/common/ExportMenu';
+import { EnterpriseTable } from '@/components/common/EnterpriseTable';
 
 const RESULT_EXPORT_COLUMNS = ['Exam Name', 'Candidates', 'Date Published', 'Status', 'Avg Score %', 'Pass Rate %'];
 
@@ -66,11 +58,15 @@ interface AttemptDetail extends AttemptSummary {
 
 export function ResultsView({ role }: ResultsViewProps) {
   const isSuperAdmin = role === 'super-admin';
-  const { results, isLoading, fetchResults, publishResult } = useAdminStore();
+  const { results, resultsMeta, isLoading, fetchResults, publishResult } = useAdminStore();
 
   const [searchTerm, setSearchTerm] = useState('');
-  const [currentPage, setCurrentPage] = useState(1);
-  const pageSize = 5;
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [sortBy, setSortBy] = useState('publishedDate');
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const deferredSearch = useDeferredValue(searchTerm);
 
   const [analytics, setAnalytics] = useState<ResultsAnalytics | null>(null);
   const [isLoadingAnalytics, setIsLoadingAnalytics] = useState(true);
@@ -80,8 +76,8 @@ export function ResultsView({ role }: ResultsViewProps) {
   const [attemptDetail, setAttemptDetail] = useState<AttemptDetail | null>(null);
 
   useEffect(() => {
-    fetchResults();
-  }, [fetchResults]);
+    fetchResults({ page, pageSize, search: deferredSearch || undefined, status: statusFilter === 'all' ? undefined : statusFilter, sortBy, order: sortOrder });
+  }, [deferredSearch, fetchResults, page, pageSize, sortBy, sortOrder, statusFilter]);
 
   useEffect(() => {
     let cancelled = false;
@@ -149,19 +145,16 @@ export function ResultsView({ role }: ResultsViewProps) {
   };
   const safeFileName = (value: string) => value.replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'results';
 
-  // Filtering
-  const filteredResults = results.filter(r => 
-    r.examName.toLowerCase().includes(searchTerm.toLowerCase()) || 
-    r.examId.toLowerCase().includes(searchTerm.toLowerCase())
-  );
-
-  // Pagination
-  const totalRecords = filteredResults.length;
-  const startIndex = (currentPage - 1) * pageSize;
-  const currentResults = filteredResults.slice(startIndex, startIndex + pageSize);
+  const resultColumns: TableColumnsType<Result> = [
+    { title: 'Exam Name', dataIndex: 'examName', key: 'examName', sorter: true, width: 300, render: (_, result) => <div className="flex flex-col"><span className="flex items-center gap-2 font-medium">{result.examName}{result.isTestExam && <Badge className="bg-amber-100 text-amber-700">TEST</Badge>}</span><span className="text-xs text-slate-500">ID: {result.examId}</span>{!!result.mappingSummaries?.length && <span className="mt-1 text-xs text-blue-600">{result.mappingSummaries.length} mapped class{result.mappingSummaries.length > 1 ? 'es' : ''}</span>}</div> },
+    { title: 'Candidates', dataIndex: 'totalStudents', key: 'totalStudents', sorter: true, width: 140, render: (count) => `${count} Evaluated` },
+    { title: 'Date Published', dataIndex: 'publishedDate', key: 'publishedDate', sorter: true, width: 160, render: (value, result) => result.status === 'Published' && value ? new Date(value).toLocaleDateString() : '—' },
+    { title: 'Status', dataIndex: 'status', key: 'status', sorter: true, width: 160, render: (status: Result['status']) => <Badge variant="secondary" className={`${status === 'Published' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-400' : status === 'Pending Evaluation' ? 'bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-400' : 'bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-400'} border-0 font-medium`}>{status}</Badge> },
+    { title: 'Actions', key: 'actions', width: 330, fixed: 'right', align: 'right', render: (_, result) => <div className="flex flex-wrap justify-end gap-1.5"><Button variant="outline" size="sm" onClick={() => openAttempts(result.examId, undefined, `${result.examName} — All Attempts`)}><Eye className="mr-1 h-4 w-4" />Attempts</Button><Button variant="outline" size="sm" onClick={() => download(`/results/${result.id}/export-detailed.csv`, `${safeFileName(result.examName)}-detailed-results.csv`)}><Download className="mr-1 h-4 w-4" />CSV</Button>{result.status === 'Pending Evaluation' && <Button size="sm" className="bg-emerald-600 text-white hover:bg-emerald-700" onClick={() => publishResult(result.id!)} disabled={isLoading || !result.canPublish} title={result.publishBlockedReason || 'Publish result'}><Share2 className="mr-1 h-4 w-4" />{result.canPublish ? 'Publish' : 'Not ended'}</Button>}</div> },
+  ];
 
   const stats = [
-    { title: 'Total Results', value: results.length, icon: FileBarChart, color: 'text-blue-600', bg: 'bg-blue-100' },
+    { title: 'Total Results', value: resultsMeta.total, icon: FileBarChart, color: 'text-blue-600', bg: 'bg-blue-100' },
     { title: 'Overall Pass Rate', value: `${analytics?.overallPassRate ?? 0}%`, icon: Trophy, color: 'text-emerald-600', bg: 'bg-emerald-100' },
     { title: 'Average Score', value: `${analytics?.averageScorePercent ?? 0}%`, icon: TrendingUp, color: 'text-purple-600', bg: 'bg-purple-100' },
     { title: 'Needs Attention', value: analytics?.needsAttention ?? 0, icon: AlertTriangle, color: 'text-amber-600', bg: 'bg-amber-100' },
@@ -291,135 +284,19 @@ export function ResultsView({ role }: ResultsViewProps) {
           />
         </div>
         
-        <div className="overflow-x-auto">
-          {isLoading ? (
-            <div className="p-4"><SkeletonTable rows={5} cols={5} /></div>
-          ) : currentResults.length > 0 ? (
-            <Table>
-              <TableHeader className="bg-slate-50 dark:bg-slate-900/50">
-                <TableRow className="border-slate-200 dark:border-slate-800 hover:bg-transparent">
-                  <TableHead className="font-semibold text-slate-900 dark:text-slate-200">Exam Name</TableHead>
-                  <TableHead className="font-semibold text-slate-900 dark:text-slate-200">Candidates</TableHead>
-                  <TableHead className="font-semibold text-slate-900 dark:text-slate-200">Date Published</TableHead>
-                  <TableHead className="font-semibold text-slate-900 dark:text-slate-200">Status</TableHead>
-                  <TableHead className="text-right font-semibold text-slate-900 dark:text-slate-200">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {currentResults.map((result) => (
-                  <React.Fragment key={result.id}>
-                    <TableRow className="border-slate-200 dark:border-slate-800 transition-colors hover:bg-slate-50 dark:hover:bg-slate-900/50">
-                      <TableCell>
-                        <div className="flex flex-col">
-                          <span className="flex items-center gap-2 font-medium text-slate-900 dark:text-slate-100">{result.examName}{result.isTestExam && <Badge className="bg-amber-100 text-amber-700">TEST</Badge>}</span>
-                          <span className="text-xs text-slate-500">ID: {result.examId}</span>
-                          {!!result.mappingSummaries?.length && <span className="mt-1 text-xs text-blue-600">{result.mappingSummaries.length} mapped class{result.mappingSummaries.length > 1 ? 'es' : ''}</span>}
-                        </div>
-                      </TableCell>
-                      <TableCell className="text-slate-600 dark:text-slate-400 font-medium">
-                        {result.totalStudents} Evaluated
-                      </TableCell>
-                      <TableCell className="text-slate-600 dark:text-slate-400">
-                        {result.status === 'Published' ? new Date(result.publishedDate).toLocaleDateString() : '-'}
-                      </TableCell>
-                      <TableCell>
-                        <Badge 
-                          variant="secondary"
-                          className={`
-                            ${result.status === 'Published' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-400' : ''}
-                            ${result.status === 'Pending Evaluation' ? 'bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-400' : ''}
-                            ${result.status === 'In Progress' ? 'bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-400' : ''}
-                            font-medium border-0
-                          `}
-                        >
-                          {result.status}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <div className="flex justify-end gap-2">
-                          <Button variant="outline" size="sm" onClick={() => openAttempts(result.examId, undefined, `${result.examName} — All Attempts`)}><Eye className="w-4 h-4 mr-1" /> All Attempts</Button>
-                          <Button variant="outline" size="sm" onClick={() => download(`/results/${result.id}/export-detailed.csv`, `${safeFileName(result.examName)}-detailed-results.csv`)}><Download className="w-4 h-4 mr-1" /> Detailed CSV</Button>
-                          <Button variant="outline" size="sm" onClick={() => download(`/results/${result.id}/export.csv`, `${safeFileName(result.examName)}-summary.csv`)} title="Download basic evaluated-students CSV"><Download className="w-4 h-4" /></Button>
-                        {result.status === 'Pending Evaluation' ? (
-                          <Button 
-                            size="sm" 
-                            className="bg-emerald-600 hover:bg-emerald-700 text-white"
-                            onClick={() => publishResult(result.id!)}
-                            disabled={isLoading || !result.canPublish}
-                            title={result.publishBlockedReason || 'Publish result'}
-                          >
-                            <Share2 className="w-4 h-4 mr-1.5" /> {result.canPublish ? 'Publish' : 'Exam not ended'}
-                          </Button>
-                        ) : null}
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                    {!!result.mappingSummaries?.length && (
-                      <TableRow className="bg-slate-50/70 dark:bg-slate-900/40 hover:bg-slate-50/70">
-                        <TableCell colSpan={5} className="p-0">
-                          <div className="grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-3">
-                            {result.mappingSummaries.map((mapping) => (
-                              <div
-                                key={mapping.mappingId}
-                                className="rounded-xl border bg-white p-4 text-left shadow-sm transition hover:border-blue-300 hover:bg-blue-50 dark:bg-slate-950"
-                              >
-                                <div className="flex items-start justify-between gap-3">
-                                  <div>
-                                    <p className="font-semibold text-slate-900 dark:text-slate-100">{mapping.className}</p>
-                                    <p className="mt-1 text-xs text-slate-500">
-                                      {mapping.date ? new Date(mapping.date).toLocaleDateString() : '-'} · {mapping.startTime || '-'} - {mapping.endTime || '-'} · {mapping.assignedStudents} assigned
-                                    </p>
-                                  </div>
-                                  {mapping.active > 0 && <Badge className="bg-blue-100 text-blue-700">{mapping.active} active</Badge>}
-                                </div>
-                                <div className="mt-4 grid grid-cols-3 gap-3 text-xs">
-                                  <div><p className="text-slate-500">Evaluated</p><p className="mt-1 font-bold">{mapping.evaluated}</p></div>
-                                  <div><p className="text-slate-500">Avg</p><p className="mt-1 font-bold">{mapping.averageScorePercent}%</p></div>
-                                  <div><p className="text-slate-500">Pass</p><p className="mt-1 font-bold">{mapping.passRate}%</p></div>
-                                </div>
-                                <div className="mt-4 flex flex-wrap gap-2">
-                                  <Button
-                                    variant="outline"
-                                    size="sm"
-                                    className="h-8"
-                                    onClick={() => openAttempts(result.examId, mapping.classId, `${result.examName} — ${mapping.className}`)}
-                                  >
-                                    <Eye className="mr-1.5 h-3.5 w-3.5" /> View attempts
-                                  </Button>
-                                  <Button
-                                    variant="outline"
-                                    size="sm"
-                                    className="h-8 border-emerald-200 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300"
-                                    onClick={() => download(`/results/export/mapping/${mapping.mappingId}.csv`, `${safeFileName(`${result.examName}-${mapping.className}`)}-mapping-results.csv`)}
-                                  >
-                                    <Download className="mr-1.5 h-3.5 w-3.5" /> Download CSV
-                                  </Button>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    )}
-                  </React.Fragment>
-                ))}
-              </TableBody>
-            </Table>
-          ) : (
-            <EmptyState 
-              title="No results found" 
-              description={searchTerm ? `No results match your search "${searchTerm}".` : "There are currently no exam results available."}
-              actionLabel={searchTerm ? "Clear Search" : undefined}
-              onAction={searchTerm ? () => setSearchTerm('') : undefined}
-            />
-          )}
-        </div>
-        
-        <Pagination 
-          currentPage={currentPage}
-          pageSize={pageSize}
-          totalRecords={totalRecords}
-          onPageChange={setCurrentPage}
+        <EnterpriseTable
+          columns={resultColumns}
+          dataSource={results}
+          rowKey={(result) => result.id!}
+          loading={isLoading}
+          searchValue={searchTerm}
+          onSearchChange={(value) => { setSearchTerm(value); setPage(1); }}
+          searchPlaceholder="Search results by exam name..."
+          emptyText="No results match the current search or status."
+          filters={<select aria-label="Filter results by status" className="h-9 rounded-md border border-slate-200 bg-background px-3 text-sm dark:border-slate-700" value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }}><option value="all">All statuses</option><option value="Published">Published</option><option value="Pending Evaluation">Pending Evaluation</option></select>}
+          pagination={{ current: page, pageSize, total: resultsMeta.total, onChange: (next, size) => { setPage(next); setPageSize(size); }, onShowSizeChange: (_, size) => { setPage(1); setPageSize(size); } }}
+          onChange={(_, __, sorter) => { const active = Array.isArray(sorter) ? sorter[0] : sorter; const field = active?.columnKey ?? active?.field; if (field) { setSortBy(String(field)); setSortOrder(active.order === 'ascend' ? 'asc' : 'desc'); setPage(1); } }}
+          expandable={{ expandedRowRender: (result) => <div className="grid gap-3 p-2 md:grid-cols-2 xl:grid-cols-3">{(result.mappingSummaries || []).map((mapping) => <div key={mapping.mappingId} className="rounded-xl border bg-white p-4 shadow-sm dark:bg-slate-950"><div className="flex items-start justify-between gap-3"><div><p className="font-semibold">{mapping.className}</p><p className="mt-1 text-xs text-slate-500">{mapping.date ? new Date(mapping.date).toLocaleDateString() : '-'} · {mapping.startTime || '-'} – {mapping.endTime || '-'} · {mapping.assignedStudents} assigned</p></div>{mapping.active > 0 && <Badge className="bg-blue-100 text-blue-700">{mapping.active} active</Badge>}</div><div className="mt-4 grid grid-cols-3 gap-3 text-xs"><div><p className="text-slate-500">Evaluated</p><p className="mt-1 font-bold">{mapping.evaluated}</p></div><div><p className="text-slate-500">Avg</p><p className="mt-1 font-bold">{mapping.averageScorePercent}%</p></div><div><p className="text-slate-500">Pass</p><p className="mt-1 font-bold">{mapping.passRate}%</p></div></div><div className="mt-4 flex flex-wrap gap-2"><Button variant="outline" size="sm" className="h-8" onClick={() => openAttempts(result.examId, mapping.classId, `${result.examName} — ${mapping.className}`)}><Eye className="mr-1.5 h-3.5 w-3.5" />View attempts</Button><Button variant="outline" size="sm" className="h-8 border-emerald-200 text-emerald-700 dark:border-emerald-800 dark:text-emerald-300" onClick={() => download(`/results/export/mapping/${mapping.mappingId}.csv`, `${safeFileName(`${result.examName}-${mapping.className}`)}-mapping-results.csv`)}><Download className="mr-1.5 h-3.5 w-3.5" />Download CSV</Button></div></div>)}</div>, rowExpandable: (result) => !!result.mappingSummaries?.length }}
         />
       </Card>
 

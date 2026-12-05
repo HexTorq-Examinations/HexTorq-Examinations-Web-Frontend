@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
+@import "antd/dist/reset.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -157,6 +158,78 @@
 @keyframes shimmer {
   100% {
     transform: translateX(100%);
+  }
+}
+
+/* Shared data-grid treatment for the administrative and student portals. */
+.enterprise-table {
+  overflow: hidden;
+}
+
+.enterprise-table__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--card) 94%, var(--muted));
+}
+
+.enterprise-table__search {
+  width: min(100%, 22rem);
+}
+
+.enterprise-table__filters,
+.enterprise-table__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.enterprise-table__actions {
+  margin-left: auto;
+}
+
+.enterprise-table .ant-table-wrapper,
+.enterprise-table .ant-spin-nested-loading,
+.enterprise-table .ant-spin-container {
+  width: 100%;
+}
+
+.enterprise-table .ant-table {
+  background: var(--card);
+}
+
+.enterprise-table .ant-table-thead > tr > th {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.025em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.enterprise-table .ant-table-tbody > tr > td {
+  vertical-align: middle;
+}
+
+.enterprise-table .ant-pagination {
+  padding: 0 1.25rem 1.25rem;
+  margin: 1rem 0 0;
+}
+
+@media (max-width: 640px) {
+  .enterprise-table__toolbar {
+    padding: 0.875rem 1rem;
+  }
+
+  .enterprise-table__search {
+    width: 100%;
+  }
+
+  .enterprise-table__actions {
+    margin-left: 0;
   }
 }
 

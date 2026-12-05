@@ -6,6 +6,7 @@ import QueryProvider from '@/providers/QueryProvider';
 import { ExamSyncProvider } from '@/providers/ExamSyncProvider';
 import { GlobalLoadingOverlay } from '@/components/common/GlobalLoadingOverlay';
 import { Toaster } from 'sonner';
+import { AntdProvider } from '@/providers/AntdProvider';
 
 const inter = Inter({ subsets: ['latin'] });
 
@@ -28,12 +29,14 @@ export default function RootLayout({
           enableSystem
           disableTransitionOnChange
         >
-          <QueryProvider>
-            <ExamSyncProvider />
-            {children}
-            <GlobalLoadingOverlay />
-            <Toaster richColors position="top-right" />
-          </QueryProvider>
+          <AntdProvider>
+            <QueryProvider>
+              <ExamSyncProvider />
+              {children}
+              <GlobalLoadingOverlay />
+              <Toaster richColors position="top-right" />
+            </QueryProvider>
+          </AntdProvider>
         </ThemeProvider>
       </body>
     </html>

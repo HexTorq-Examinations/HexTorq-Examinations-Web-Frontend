@@ -29,6 +29,36 @@ export interface ExamHistoryEntry {
   date: number;
 }
 
+export interface ExamHistoryMeta {
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+}
+
+export interface ExamHistorySummary {
+  totalCompleted: number;
+  totalDurationMinutes: number;
+  lastExamAt: number | null;
+  publishedCount: number;
+  pendingCount: number;
+  totalObtained: number;
+  totalPossible: number;
+  bestScorePercent: number | null;
+  subjects: { subject: string; obtained: number; total: number; percent: number }[];
+}
+
+export interface ExamHistoryQuery {
+  page?: number;
+  pageSize?: number;
+  search?: string;
+  status?: string;
+  attemptStatus?: string;
+  excludeTests?: boolean;
+  sortBy?: string;
+  order?: 'asc' | 'desc';
+}
+
 export interface AttemptQuestion {
   id: string;
   text: string;
@@ -83,6 +113,10 @@ interface ExamState {
   calculatorEnabled: boolean;
   answers: Record<string, string>; // questionId -> answer text
   examHistory: ExamHistoryEntry[];
+  examHistoryPage: ExamHistoryEntry[];
+  examHistoryMeta: ExamHistoryMeta;
+  examHistorySummary: ExamHistorySummary;
+  isExamHistoryLoading: boolean;
   myMappings: ExamMapping[];
 
   // Offline-resilience bookkeeping. Everything the student enters is applied to local
@@ -107,7 +141,7 @@ interface ExamState {
   saveAnswer: (questionId: string, answer: string) => void;
   clearSession: () => void;
   fetchExamHistory: () => Promise<void>;
-  fetchMyMappings: () => Promise<void>;
+  fetchExamHistoryPage: (query?: ExamHistoryQuery) => Promise<void>;  fetchMyMappings: () => Promise<void>;
   setOnlineStatus: (online: boolean) => void;
   flushPending: () => Promise<void>;
 }
@@ -128,6 +162,20 @@ export const useExamStore = create<ExamState>()(
       calculatorEnabled: false,
       answers: {},
       examHistory: [],
+      examHistoryPage: [],
+      examHistoryMeta: { page: 1, pageSize: 20, total: 0, totalPages: 1 },
+      examHistorySummary: {
+        totalCompleted: 0,
+        totalDurationMinutes: 0,
+        lastExamAt: null,
+        publishedCount: 0,
+        pendingCount: 0,
+        totalObtained: 0,
+        totalPossible: 0,
+        bestScorePercent: null,
+        subjects: [],
+      },
+      isExamHistoryLoading: false,
       myMappings: [],
 
       unsyncedQuestionIds: [],
@@ -402,6 +450,18 @@ export const useExamStore = create<ExamState>()(
       fetchExamHistory: async () => {
         const { data } = await api.get('/exams/history/me');
         set({ examHistory: data });
+      },
+
+      fetchExamHistoryPage: async (query = {}) => {
+        set({ isExamHistoryLoading: true });
+        try {
+          const { data } = await api.get('/exams/history/me', {
+            params: { page: query.page ?? 1, pageSize: query.pageSize ?? 20, ...query },
+          });
+          set({ examHistoryPage: data.data, examHistoryMeta: data.meta, examHistorySummary: data.summary });
+        } finally {
+          set({ isExamHistoryLoading: false });
+        }
       },
 
       fetchMyMappings: async () => {
