@@ -30,9 +30,10 @@ interface StudentsViewProps {
   className?: string;
   onBack?: () => void;
   breadcrumbs?: { label: string; href?: string; onClick?: () => void }[];
+  embedded?: boolean;
 }
 
-export function StudentsView({ role, classId, className, onBack, breadcrumbs }: StudentsViewProps) {
+export function StudentsView({ role, classId, className, onBack, breadcrumbs, embedded = false }: StudentsViewProps) {
   const isSuperAdmin = role === 'super-admin';
   const { students, studentsMeta, isLoading, fetchStudents, deleteStudent, sendStudentPasswordReset } = useAdminStore();
 
@@ -124,7 +125,7 @@ export function StudentsView({ role, classId, className, onBack, breadcrumbs }: 
 
   return (
     <div className="space-y-6 pb-10">
-      <PageHeader
+      {!embedded && <PageHeader
         title={className ? `Students — ${className}` : 'Student Management'}
         description="Manage student records, assignments, and profiles."
         breadcrumbs={breadcrumbs || [
@@ -155,7 +156,7 @@ export function StudentsView({ role, classId, className, onBack, breadcrumbs }: 
             </Button>
           </div>
         }
-      />
+      />}
 
       {/* Metrics Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-6">
