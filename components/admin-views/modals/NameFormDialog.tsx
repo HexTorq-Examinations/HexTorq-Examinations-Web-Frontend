@@ -11,27 +11,39 @@ interface NameFormDialogProps {
   description: string;
   label: string;
   initialValue?: string;
+  initialYearOfStudy?: number | null;
+  requireYearOfStudy?: boolean;
   isLoading?: boolean;
-  onSubmit: (name: string) => Promise<void>;
+  onSubmit: (name: string, yearOfStudy?: number) => Promise<void>;
 }
 
-export function NameFormDialog({ open, onOpenChange, title, description, label, initialValue, isLoading, onSubmit }: NameFormDialogProps) {
+export function NameFormDialog({ open, onOpenChange, title, description, label, initialValue, initialYearOfStudy, requireYearOfStudy = false, isLoading, onSubmit }: NameFormDialogProps) {
   const [name, setName] = useState('');
+  const [yearOfStudy, setYearOfStudy] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (open) {
+      const timer = window.setTimeout(() => {
       setName(initialValue || '');
+      setYearOfStudy(initialYearOfStudy ? String(initialYearOfStudy) : '');
       setError('');
+      }, 0);
+      return () => window.clearTimeout(timer);
     }
-  }, [open, initialValue]);
+  }, [open, initialValue, initialYearOfStudy]);
 
   const handleSubmit = async () => {
     if (!name.trim()) {
       setError(`${label} is required`);
       return;
     }
-    await onSubmit(name.trim());
+    const year = Number(yearOfStudy);
+    if (requireYearOfStudy && (!Number.isInteger(year) || year < 1 || year > 5)) {
+      setError('Select a year of study');
+      return;
+    }
+    await onSubmit(name.trim(), requireYearOfStudy ? year : undefined);
     onOpenChange(false);
   };
 
@@ -52,6 +64,7 @@ export function NameFormDialog({ open, onOpenChange, title, description, label, 
             placeholder={`e.g., ${label}`}
             autoFocus
           />
+          {requireYearOfStudy && <><Label htmlFor="year-of-study">Year of Study *</Label><select id="year-of-study" value={yearOfStudy} onChange={(event) => setYearOfStudy(event.target.value)} className="h-9 w-full rounded-md border border-slate-200 bg-background px-3 text-sm dark:border-slate-700"><option value="">Select year</option>{[1, 2, 3, 4, 5].map((year) => <option key={year} value={year}>Year {year}</option>)}</select></>}
           {error && <p className="text-red-500 text-xs">{error}</p>}
         </div>
         <DialogFooter className="mt-4">

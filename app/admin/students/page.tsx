@@ -191,9 +191,10 @@ export default function AdminStudents() {
           items={classes}
           isLoading={isLoading}
           emptyDescription="Create a class under this department to add students."
+          requireYearOfStudy
           onSelect={goToClass}
-          onAdd={(name) => addClass(name, selectedDepartmentId)}
-          onEdit={updateClass}
+          onAdd={(name, yearOfStudy) => addClass(name, selectedDepartmentId, yearOfStudy!)}
+          onEdit={(id, name, yearOfStudy) => updateClass(id, name, yearOfStudy!)}
           onDelete={deleteClass}
         />
       )}

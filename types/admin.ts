@@ -35,6 +35,7 @@ export type Department = z.infer<typeof DepartmentSchema>;
 export const ClassSchema = z.object({
   id: z.string().optional(),
   name: z.string().min(1, 'Class name is required'),
+  yearOfStudy: z.coerce.number().int().min(1).max(5).nullable().optional(),
   departmentId: z.string().min(1),
   createdAt: z.string().optional(),
   studentCount: z.coerce.number().optional(),
