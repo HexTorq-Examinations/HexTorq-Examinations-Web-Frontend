@@ -16,6 +16,7 @@ export default function AdminStudents() {
   const {
     selectedBatchId, batches,
     schools, departments, classes,
+    lastStudentsPath,
     fetchSchools, fetchDepartments, fetchClasses,
     addSchool, updateSchool, deleteSchool,
     addDepartment, updateDepartment, deleteDepartment,
@@ -32,6 +33,7 @@ export default function AdminStudents() {
   const selectedDepartment = departments.find((d) => d.id === selectedDepartmentId);
   const requestedSchoolId = searchParams.get('schoolId');
   const requestedDepartmentId = searchParams.get('departmentId');
+  const resetHierarchy = searchParams.get('reset') === '1';
 
   const classGroups = useMemo(() => {
     const groups = new Map<string, { key: string; label: string; order: number; year: number; items: typeof classes }>();
@@ -66,6 +68,10 @@ export default function AdminStudents() {
   useEffect(() => {
     let cancelled = false;
     const restoreHierarchy = async () => {
+      if (!resetHierarchy && !requestedSchoolId && !requestedDepartmentId && lastStudentsPath) {
+        router.replace(lastStudentsPath);
+        return;
+      }
       if (selectedBatchId) await fetchSchools(selectedBatchId);
       if (cancelled) return;
       if (!selectedBatchId || !requestedSchoolId) {
@@ -91,7 +97,7 @@ export default function AdminStudents() {
     };
     restoreHierarchy();
     return () => { cancelled = true; };
-  }, [fetchClasses, fetchDepartments, fetchSchools, requestedDepartmentId, requestedSchoolId, selectedBatchId]);
+  }, [fetchClasses, fetchDepartments, fetchSchools, lastStudentsPath, requestedDepartmentId, requestedSchoolId, resetHierarchy, router, selectedBatchId]);
 
   // Jumps to any level in the trail, clearing everything deeper than it —
   // used by both the breadcrumb links and the innermost "Back" button, so
@@ -105,7 +111,7 @@ export default function AdminStudents() {
     } else if (target === 'classes') {
     }
     setLevel(target);
-    if (target === 'schools') router.replace('/admin/students');
+    if (target === 'schools') router.replace('/admin/students?reset=1');
     else if (target === 'departments' && selectedSchoolId) router.replace(`/admin/students?schoolId=${selectedSchoolId}`);
     else if (target === 'classes' && selectedSchoolId && selectedDepartmentId) router.replace(`/admin/students?schoolId=${selectedSchoolId}&departmentId=${selectedDepartmentId}`);
   };

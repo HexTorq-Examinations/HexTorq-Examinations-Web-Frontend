@@ -31,11 +31,15 @@ const tabHref = (classId: string, tab: ClassTab) => tab === 'students'
   : `/admin/students/${classId}/${tab}`;
 
 export function ClassWorkspace({ classId, activeTab }: { classId: string; activeTab: ClassTab }) {
-  const { selectedBatchId, setSelectedBatchId } = useAcademicStore();
+  const { selectedBatchId, setSelectedBatchId, setLastStudentsPath } = useAcademicStore();
   const [classDetail, setClassDetail] = useState<ClassDetail | null>(null);
   const [mappings, setMappings] = useState<ExamMapping[]>([]);
   const [mappingsTotal, setMappingsTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    setLastStudentsPath(`/admin/students/${classId}`);
+  }, [classId, setLastStudentsPath]);
 
   useEffect(() => {
     let cancelled = false;
