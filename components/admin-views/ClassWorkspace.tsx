@@ -3,9 +3,9 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import type { TableColumnsType } from 'antd';
-import { ArrowLeft, CalendarDays, GraduationCap, School, Users } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { PageHeader } from '@/components/common/PageHeader';
-import { Card, CardContent } from '@/components/ui/card';
+import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { EnterpriseTable } from '@/components/common/EnterpriseTable';
 import { StudentsView } from '@/components/admin-views/StudentsView';
@@ -13,7 +13,7 @@ import { api } from '@/lib/api';
 import type { ExamMapping } from '@/types/admin';
 import { useAcademicStore } from '@/store/academicStore';
 
-type ClassTab = 'overview' | 'students' | 'exams';
+type ClassTab = 'students' | 'exams';
 
 interface ClassDetail {
   id: string;
@@ -26,7 +26,7 @@ interface ClassDetail {
   };
 }
 
-const tabHref = (classId: string, tab: ClassTab) => tab === 'overview'
+const tabHref = (classId: string, tab: ClassTab) => tab === 'students'
   ? `/admin/students/${classId}`
   : `/admin/students/${classId}/${tab}`;
 
@@ -95,21 +95,12 @@ export function ClassWorkspace({ classId, activeTab }: { classId: string; active
       />
 
       <nav className="flex w-fit rounded-lg bg-slate-100 p-1 dark:bg-slate-900" aria-label="Class sections">
-        {(['overview', 'students', 'exams'] as const).map((tab) => (
+        {(['students', 'exams'] as const).map((tab) => (
           <Link key={tab} href={tabHref(classId, tab)} className={`rounded-md px-4 py-2 text-sm font-medium capitalize transition-colors ${activeTab === tab ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white' : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'}`}>
             {tab}
           </Link>
         ))}
       </nav>
-
-      {activeTab === 'overview' && (
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
-          <Card><CardContent className="flex items-center gap-4 p-6"><Users className="h-8 w-8 text-blue-600" /><div><p className="text-sm text-slate-500">Students</p><p className="text-2xl font-bold">{classDetail?.studentCount ?? '—'}</p></div></CardContent></Card>
-          <Card><CardContent className="flex items-center gap-4 p-6"><GraduationCap className="h-8 w-8 text-emerald-600" /><div><p className="text-sm text-slate-500">Department</p><p className="text-lg font-bold">{classDetail?.department.name ?? 'Loading…'}</p></div></CardContent></Card>
-          <Card><CardContent className="flex items-center gap-4 p-6"><School className="h-8 w-8 text-purple-600" /><div><p className="text-sm text-slate-500">School</p><p className="text-lg font-bold">{classDetail?.department.school.name ?? 'Loading…'}</p></div></CardContent></Card>
-          <Card className="md:col-span-3"><CardContent className="p-6"><div className="flex items-center gap-2 text-slate-700 dark:text-slate-200"><CalendarDays className="h-5 w-5 text-amber-600" /><span className="font-medium">Batch: {classDetail?.department.school.batch.name ?? 'Loading…'}</span></div><p className="mt-2 text-sm text-slate-500">Use the Students and Exams tabs to manage this class while preserving the hierarchy in the URL.</p></CardContent></Card>
-        </div>
-      )}
 
       {activeTab === 'students' && <StudentsView role="admin" classId={classId} className={classDetail?.name} embedded />}
 
