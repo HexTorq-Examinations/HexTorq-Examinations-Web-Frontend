@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import type { ApiErrorWithRows } from '@/lib/api';
+import { api } from '@/lib/api';
 
 interface ExamMappingFormModalProps {
   open: boolean;
@@ -22,7 +23,9 @@ export function ExamMappingFormModal({ open, onOpenChange, exam, mappingToEdit }
 
   const [schoolId, setSchoolId] = useState('');
   const [departmentId, setDepartmentId] = useState('');
-  const [classId, setClassId] = useState('');
+  const [classIds, setClassIds] = useState<string[]>([]);
+  const [students, setStudents] = useState<{ id: string; name: string; registerNumber: string; classId: string; className: string }[]>([]);
+  const [selectedStudentIds, setSelectedStudentIds] = useState<Set<string>>(new Set());
   const [date, setDate] = useState('');
   const [startTime, setStartTime] = useState('');
   const [endTime, setEndTime] = useState('');
@@ -33,46 +36,72 @@ export function ExamMappingFormModal({ open, onOpenChange, exam, mappingToEdit }
 
   useEffect(() => {
     if (!open) return;
-    setError('');
-    setOverlapPending(false);
-    if (mappingToEdit) {
-      setClassId(mappingToEdit.classId);
+    const timer = window.setTimeout(() => {
+      setError('');
+      setOverlapPending(false);
+      if (mappingToEdit) {
       setDate(mappingToEdit.date.slice(0, 10));
       setStartTime(mappingToEdit.startTime);
       setEndTime(mappingToEdit.endTime);
       setHall(mappingToEdit.hall);
       setGraceMinutes(mappingToEdit.graceMinutes || 0);
-    } else {
+      } else {
       setSchoolId('');
       setDepartmentId('');
-      setClassId('');
+      setClassIds([]);
+      setStudents([]);
+      setSelectedStudentIds(new Set());
       setDate('');
       setStartTime('');
       setEndTime('');
       setHall('Virtual');
       setGraceMinutes(0);
-    }
-    if (selectedBatchId) fetchSchools(selectedBatchId);
+      }
+      if (selectedBatchId) fetchSchools(selectedBatchId);
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [open, mappingToEdit, selectedBatchId, fetchSchools]);
 
   const handleSchoolChange = (id: string | null) => {
     if (!id) return;
     setSchoolId(id);
     setDepartmentId('');
-    setClassId('');
     fetchDepartments(id);
   };
 
   const handleDepartmentChange = (id: string | null) => {
     if (!id) return;
     setDepartmentId(id);
-    setClassId('');
+    setClassIds([]);
     fetchClasses(id);
   };
 
+  useEffect(() => {
+    if (!classIds.length) {
+      const timer = window.setTimeout(() => { setStudents([]); setSelectedStudentIds(new Set()); }, 0);
+      return () => window.clearTimeout(timer);
+    }
+    let cancelled = false;
+    const loadStudents = async () => {
+      const responses = await Promise.all(classIds.map((selectedClassId) => api.get('/students', { params: { classId: selectedClassId } })));
+      if (cancelled) return;
+      const rows = responses.flatMap((response, index) => response.data.map((student: { id: string; name: string; registerNumber: string; classId: string }) => ({ ...student, className: classes.find((item) => item.id === classIds[index])?.name || 'Class' })));
+      setStudents(rows);
+      setSelectedStudentIds(new Set(rows.map((student) => student.id)));
+    };
+    loadStudents();
+    return () => { cancelled = true; };
+  }, [classIds, classes]);
+
+  const toggleStudent = (id: string) => setSelectedStudentIds((current) => {
+    const next = new Set(current);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+
   const handleSubmit = async () => {
-    if (!classId || !date || !startTime || !endTime) {
-      setError('Class, date, start time, and end time are all required.');
+    if ((!mappingToEdit && (!classIds.length || !selectedStudentIds.size)) || !date || !startTime || !endTime) {
+      setError('Select at least one student, date, start time, and end time.');
       return;
     }
     if (!exam?.id) return;
@@ -81,7 +110,8 @@ export function ExamMappingFormModal({ open, onOpenChange, exam, mappingToEdit }
       if (mappingToEdit?.id) {
         await updateExamMapping(mappingToEdit.id, { date, startTime, endTime, hall, graceMinutes, confirmOverlap: overlapPending });
       } else {
-        await addExamMapping({ examId: exam.id, classId, date, startTime, endTime, hall, graceMinutes, status: 'Scheduled', confirmOverlap: overlapPending });
+        const classSelections = classIds.map((selectedClassId) => ({ classId: selectedClassId, studentIds: students.filter((student) => student.classId === selectedClassId && selectedStudentIds.has(student.id)).map((student) => student.id) })).filter((selection) => selection.studentIds.length);
+        await addExamMapping({ examId: exam.id, classId: classSelections[0].classId, classSelections, date, startTime, endTime, hall, graceMinutes, status: 'Scheduled', confirmOverlap: overlapPending });
       }
       onOpenChange(false);
     } catch (caught) {
@@ -135,19 +165,13 @@ export function ExamMappingFormModal({ open, onOpenChange, exam, mappingToEdit }
                   </Select>
                 </div>
                 <div className="space-y-2">
-                  <Label>Class *</Label>
-                  <Select value={classId} onValueChange={(id) => id && setClassId(id)} disabled={!departmentId}>
-                    <SelectTrigger className="w-full truncate">
-                      <SelectValue placeholder="Select class">
-                        {(value: string | null) => classes.find((c) => c.id === value)?.name ?? 'Select class'}
-                      </SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                      {classes.map((c) => <SelectItem key={c.id} value={c.id!}>{c.name}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
+                  <Label>Classes *</Label>
+                  <div className="max-h-36 space-y-2 overflow-y-auto rounded-md border p-3">
+                    {classes.map((c) => <label key={c.id} className="flex cursor-pointer items-center gap-2 text-sm"><input type="checkbox" checked={classIds.includes(c.id!)} onChange={() => setClassIds((current) => current.includes(c.id!) ? current.filter((id) => id !== c.id) : [...current, c.id!])} />{c.name}</label>)}
+                  </div>
                 </div>
               </div>
+              {classIds.length > 0 && <div className="space-y-2"><div className="flex items-center justify-between"><Label>Students ({selectedStudentIds.size} selected)</Label><div className="flex gap-2 text-xs"><button type="button" className="text-blue-600" onClick={() => setSelectedStudentIds(new Set(students.map((student) => student.id)))}>Select all</button><button type="button" className="text-slate-500" onClick={() => setSelectedStudentIds(new Set())}>Clear</button></div></div><div className="max-h-56 overflow-y-auto rounded-md border"><table className="w-full text-sm"><thead className="sticky top-0 bg-muted text-left"><tr><th className="w-10 p-2" /><th className="p-2">Student</th><th className="p-2">Register No.</th><th className="p-2">Class</th></tr></thead><tbody>{students.map((student) => <tr key={student.id} className="border-t"><td className="p-2"><input type="checkbox" checked={selectedStudentIds.has(student.id)} onChange={() => toggleStudent(student.id)} /></td><td className="p-2">{student.name}</td><td className="p-2">{student.registerNumber}</td><td className="p-2">{student.className}</td></tr>)}</tbody></table></div></div>}
             </div>
           )}
 

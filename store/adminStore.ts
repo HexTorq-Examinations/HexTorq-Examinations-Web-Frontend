@@ -5,6 +5,10 @@ import { toast } from 'sonner';
 
 export interface ListMeta { page: number; pageSize: number; total: number; totalPages: number; }
 export interface ListQuery { page?: number; pageSize?: number; search?: string; status?: string; accommodation?: string; tab?: string; sortBy?: string; order?: 'asc' | 'desc'; }
+export interface ExamMappingCreatePayload extends Omit<ExamMapping, 'id'> {
+  confirmOverlap?: boolean;
+  classSelections?: { classId: string; studentIds: string[] }[];
+}
 
 interface AdminState {
   students: Student[];
@@ -45,7 +49,7 @@ interface AdminState {
 
   // Exam Mappings — assigns an Exam to a Class with a date/time/hall
   fetchExamMappings: (filter?: ListQuery & { examId?: string; classId?: string }) => Promise<void>;
-  addExamMapping: (mapping: Omit<ExamMapping, 'id'> & { confirmOverlap?: boolean }) => Promise<void>;
+  addExamMapping: (mapping: ExamMappingCreatePayload) => Promise<void>;
   updateExamMapping: (id: string, mapping: Partial<ExamMapping> & { confirmOverlap?: boolean }) => Promise<void>;
   deleteExamMapping: (id: string) => Promise<void>;
 
