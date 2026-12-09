@@ -105,23 +105,23 @@ export default function AdminStudents() {
     } else if (target === 'classes') {
     }
     setLevel(target);
-    if (target === 'schools') router.replace('/admin/students');
-    else if (target === 'departments' && selectedSchoolId) router.replace(`/admin/students?schoolId=${selectedSchoolId}`);
-    else if (target === 'classes' && selectedSchoolId && selectedDepartmentId) router.replace(`/admin/students?schoolId=${selectedSchoolId}&departmentId=${selectedDepartmentId}`);
+    if (target === 'schools') router.push('/admin/students');
+    else if (target === 'departments' && selectedSchoolId) router.push(`/admin/students?schoolId=${selectedSchoolId}`);
+    else if (target === 'classes' && selectedSchoolId && selectedDepartmentId) router.push(`/admin/students?schoolId=${selectedSchoolId}&departmentId=${selectedDepartmentId}`);
   };
 
   const goToSchool = (id: string) => {
     setSelectedSchoolId(id);
     setLevel('departments');
     fetchDepartments(id);
-    router.replace(`/admin/students?schoolId=${id}`);
+    router.push(`/admin/students?schoolId=${id}`);
   };
 
   const goToDepartment = (id: string) => {
     setSelectedDepartmentId(id);
     setLevel('classes');
     fetchClasses(id);
-    router.replace(`/admin/students?schoolId=${selectedSchoolId}&departmentId=${id}`);
+    router.push(`/admin/students?schoolId=${selectedSchoolId}&departmentId=${id}`);
   };
 
   const goToClass = (id: string) => {
