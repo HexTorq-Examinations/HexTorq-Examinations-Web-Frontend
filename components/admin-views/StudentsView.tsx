@@ -157,6 +157,25 @@ export function StudentsView({ role, classId, className, onBack, breadcrumbs, em
         }
       />}
 
+      {embedded && (
+        <div className="flex flex-wrap justify-end gap-3">
+          <ExportMenu
+            exportKey="students"
+            endpoint="/students/export"
+            columns={STUDENT_EXPORT_COLUMNS}
+            filename={`students-${className || classId}`}
+            params={{ classId }}
+            disabled={students.length === 0}
+          />
+          <Button onClick={() => setImportModalOpen(true)} variant="outline" className="border-emerald-200 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-400 dark:hover:bg-emerald-950">
+            <UploadCloud className="mr-2 w-4 h-4" /> Import File
+          </Button>
+          <Button onClick={handleAdd} className="bg-blue-600 text-white hover:bg-blue-700">
+            <Plus className="mr-2 w-4 h-4" /> Add Student
+          </Button>
+        </div>
+      )}
+
       {/* Metrics Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-6">
         {stats.map((stat, i) => (
