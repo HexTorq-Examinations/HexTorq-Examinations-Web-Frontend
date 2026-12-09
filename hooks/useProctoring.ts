@@ -50,6 +50,7 @@ export const useProctoring = ({ strictFullscreen = true, disableClipboard = true
     if (cmdOrCtrl && ['c', 'v', 'x', 'p', 's', 'u'].includes(e.key.toLowerCase())) {
       e.preventDefault();
       recordViolation('SHORTCUT_USED', `Blocked attempt to use shortcut: ${isMac ? 'Cmd' : 'Ctrl'}+${e.key.toUpperCase()}`);
+      setIsPaused(true);
       toast.error('Keyboard shortcuts are disabled during the exam.');
       return;
     }
@@ -58,10 +59,11 @@ export const useProctoring = ({ strictFullscreen = true, disableClipboard = true
     if (e.key === 'F12' || (cmdOrCtrl && e.shiftKey && ['i', 'j', 'c'].includes(e.key.toLowerCase()))) {
       e.preventDefault();
       recordViolation('SHORTCUT_USED', 'Blocked attempt to open Developer Tools.');
+      setIsPaused(true);
       toast.error('Developer tools are disabled.');
       return;
     }
-  }, [disableClipboard, recordViolation]);
+  }, [disableClipboard, recordViolation, setIsPaused]);
 
   const handleBeforeUnload = useCallback((e: BeforeUnloadEvent) => {
     if (status === 'IN_PROGRESS') {

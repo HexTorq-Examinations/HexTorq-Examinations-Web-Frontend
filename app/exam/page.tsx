@@ -47,6 +47,8 @@ function SecureExamInterface() {
   const [runtimeControls, setRuntimeControls] = useState<RuntimeControls>({ strictFullscreen: true, disableClipboard: true });
   const { violationsCount, maxViolations, hasExceededViolations, isTerminated } = useProctoring(runtimeControls);
   const pendingSyncCount = unsyncedQuestionIds.length + unsyncedViolationIds.length + (pendingSubmitStatus ? 1 : 0);
+  const latestViolation = violations[violations.length - 1];
+  const fullscreenViolation = latestViolation?.type === 'TAB_SWITCH' || latestViolation?.type === 'BLUR' || latestViolation?.type === 'FULLSCREEN_EXIT';
 
   const [currentQuestionIdx, setCurrentQuestionIdx] = useState(0);
   const [lastViolationCount, setLastViolationCount] = useState(0);
@@ -676,17 +678,18 @@ function SecureExamInterface() {
                 <h2 className="text-3xl font-bold uppercase tracking-wider">Security Alert</h2>
               </div>
               <div className="p-8 text-center space-y-6">
-                <p className="text-xl font-medium">
-                  Secure Exam Mode was interrupted.
-                </p>
+                <p className="text-xl font-medium">Security violation detected.</p>
                 <div className="bg-red-500/10 border border-red-500/20 p-4 rounded-lg text-red-400 font-bold text-xl">
                   Violation {violationsCount} of {maxViolations}
                   {violationsCount === maxViolations - 1 && <span className="block text-sm mt-1">FINAL WARNING</span>}
                 </div>
+                {latestViolation && <p className="rounded-lg bg-slate-800 px-4 py-3 text-sm text-slate-200">{latestViolation.description}</p>}
                 <p className="text-slate-400">
-                  {runtimeControls.strictFullscreen
+                  {fullscreenViolation && runtimeControls.strictFullscreen
                     ? 'You must return to fullscreen mode to continue your exam. Do not leave the exam window.'
-                    : 'Return to the exam window to continue. Do not leave the exam window.'}
+                    : fullscreenViolation
+                      ? 'Return to the exam window to continue. Do not leave the exam window.'
+                      : 'Review this warning, then resume your exam. Do not use blocked shortcuts or developer tools.'}
                 </p>
                 <div className="pt-4 flex flex-col gap-3">
                   <Button
@@ -694,7 +697,7 @@ function SecureExamInterface() {
                     className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-14 text-lg"
                     onClick={async () => {
                       try {
-                        if (runtimeControls.strictFullscreen) {
+                        if (fullscreenViolation && runtimeControls.strictFullscreen && !document.fullscreenElement) {
                           await document.documentElement.requestFullscreen();
                         }
                         setIsPaused(false);
@@ -703,7 +706,7 @@ function SecureExamInterface() {
                       }
                     }}
                   >
-                    {runtimeControls.strictFullscreen ? 'Return to Fullscreen' : 'Resume Exam'}
+                    {fullscreenViolation && runtimeControls.strictFullscreen ? 'Return to Fullscreen' : 'Resume Exam'}
                   </Button>
                   <Button
                     variant="ghost"
