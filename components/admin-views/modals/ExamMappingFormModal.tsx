@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useAdminStore } from '@/store/adminStore';
 import { useAcademicStore } from '@/store/academicStore';
 import { Batch, Department, Exam, ExamMapping, School, SchoolClass } from '@/types/admin';
@@ -28,6 +28,10 @@ export function ExamMappingFormModal({ open, onOpenChange, exam, mappingToEdit }
   const [departmentId, setDepartmentId] = useState('');
   const [selectedClasses, setSelectedClasses] = useState<SelectedClass[]>([]);
   const [selectedStudentIds, setSelectedStudentIds] = useState<Set<string>>(new Set());
+  const [studentSearch, setStudentSearch] = useState('');
+  const [studentClassFilter, setStudentClassFilter] = useState('all');
+  const [lastSelectedStudent, setLastSelectedStudent] = useState<{ id: string; classId: string } | null>(null);
+  const dragSelecting = useRef(false);
   const [date, setDate] = useState(''); const [startTime, setStartTime] = useState(''); const [endTime, setEndTime] = useState('');
   const [hall, setHall] = useState('Virtual'); const [graceMinutes, setGraceMinutes] = useState(0);
   const [error, setError] = useState(''); const [overlapPending, setOverlapPending] = useState(false);
@@ -35,6 +39,11 @@ export function ExamMappingFormModal({ open, onOpenChange, exam, mappingToEdit }
   const selectedStudentCount = selectedStudentIds.size;
   const selectedClassCount = selectedClasses.length;
   const classSelections = useMemo(() => selectedClasses.map((item) => ({ classId: item.id, studentIds: item.students.filter((student) => selectedStudentIds.has(student.id)).map((student) => student.id) })).filter((item) => item.studentIds.length), [selectedClasses, selectedStudentIds]);
+  const visibleClassSections = useMemo(() => selectedClasses
+    .filter((selectedClass) => studentClassFilter === 'all' || selectedClass.id === studentClassFilter)
+    .map((selectedClass) => ({ ...selectedClass, students: selectedClass.students.filter((student) => `${student.name} ${student.registerNumber}`.toLowerCase().includes(studentSearch.trim().toLowerCase())) }))
+    .filter((selectedClass) => selectedClass.students.length > 0), [selectedClasses, studentClassFilter, studentSearch]);
+  const visibleStudents = useMemo(() => visibleClassSections.flatMap((selectedClass) => selectedClass.students), [visibleClassSections]);
 
   useEffect(() => {
     if (!open) return;
@@ -58,6 +67,12 @@ export function ExamMappingFormModal({ open, onOpenChange, exam, mappingToEdit }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pickerOpen]);
 
+  useEffect(() => {
+    const stopDragging = () => { dragSelecting.current = false; };
+    window.addEventListener('pointerup', stopDragging);
+    return () => window.removeEventListener('pointerup', stopDragging);
+  }, []);
+
   const chooseBatch = async (id: string) => { setBatchId(id); setSchoolId(''); setDepartmentId(''); setDepartments([]); setClasses([]); const { data } = await api.get('/schools', { params: { batchId: id } }); setSchools(data); };
   const chooseSchool = async (id: string) => { setSchoolId(id); setDepartmentId(''); setClasses([]); const { data } = await api.get('/departments', { params: { schoolId: id } }); setDepartments(data); };
   const chooseDepartment = async (id: string) => { setDepartmentId(id); const { data } = await api.get('/classes', { params: { departmentId: id } }); setClasses(data); };
@@ -75,6 +90,26 @@ export function ExamMappingFormModal({ open, onOpenChange, exam, mappingToEdit }
   });
   const toggleStudent = (id: string) => setSelectedStudentIds((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; });
   const setClassStudents = (selectedClass: SelectedClass, selected: boolean) => setSelectedStudentIds((current) => { const next = new Set(current); selectedClass.students.forEach((student) => selected ? next.add(student.id) : next.delete(student.id)); return next; });
+  const setVisibleStudents = (selected: boolean) => setSelectedStudentIds((current) => { const next = new Set(current); visibleStudents.forEach((student) => selected ? next.add(student.id) : next.delete(student.id)); return next; });
+  const handleStudentPointerDown = (event: React.PointerEvent<HTMLTableRowElement>, student: PickerStudent, selectedClass: SelectedClass) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const classStudents = selectedClass.students;
+    if (event.shiftKey && lastSelectedStudent?.classId === selectedClass.id) {
+      const start = classStudents.findIndex((item) => item.id === lastSelectedStudent.id); const end = classStudents.findIndex((item) => item.id === student.id);
+      if (start >= 0 && end >= 0) setSelectedStudentIds((current) => { const next = new Set(current); classStudents.slice(Math.min(start, end), Math.max(start, end) + 1).forEach((item) => next.add(item.id)); return next; });
+    } else if (event.ctrlKey || event.metaKey) {
+      toggleStudent(student.id);
+    } else {
+      setSelectedStudentIds(new Set([student.id]));
+      dragSelecting.current = true;
+    }
+    setLastSelectedStudent({ id: student.id, classId: selectedClass.id });
+  };
+  const handleStudentPointerEnter = (student: PickerStudent) => {
+    if (!dragSelecting.current) return;
+    setSelectedStudentIds((current) => new Set([...current, student.id]));
+  };
 
   const handleSubmit = async () => {
     if ((!mappingToEdit && !classSelections.length) || !date || !startTime || !endTime) { setError('Choose at least one student, date, start time, and end time.'); return; }
@@ -109,7 +144,14 @@ export function ExamMappingFormModal({ open, onOpenChange, exam, mappingToEdit }
         </div>
         {departmentId && <div className="space-y-2"><Label>4. Add classes</Label><p className="text-xs text-muted-foreground">Choose a class card to add it. You can then switch the hierarchy above and add another class.</p><div className="grid gap-2 sm:grid-cols-2">{classes.map((item) => { const alreadyAdded = selectedClasses.some((selected) => selected.id === item.id); return <button key={item.id} type="button" onClick={() => void addClass(item.id!)} disabled={alreadyAdded} className="flex min-w-0 items-center justify-between rounded-md border bg-background p-3 text-left transition-colors hover:border-blue-500 hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-blue-950/30"><span className="truncate font-medium">{item.name}</span><span className="ml-3 shrink-0 text-xs text-blue-600">{alreadyAdded ? 'Added' : 'Add'}</span></button>; })}</div></div>}
       </div>
-      <div className="space-y-4">{selectedClasses.length === 0 ? <p className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">Add a class above. You can change school or department and add as many classes as needed.</p> : selectedClasses.map((selectedClass) => <section key={selectedClass.id} className="rounded-lg border"><div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3"><div><p className="font-semibold">{selectedClass.name}</p><p className="text-xs text-muted-foreground">{selectedClass.schoolName} · {selectedClass.departmentName} · {selectedClass.students.filter((student) => selectedStudentIds.has(student.id)).length}/{selectedClass.students.length} selected</p></div><div className="flex items-center gap-2"><Button type="button" variant="ghost" size="sm" onClick={() => setClassStudents(selectedClass, true)}>Select all</Button><Button type="button" variant="ghost" size="sm" onClick={() => setClassStudents(selectedClass, false)}>Clear</Button><Button type="button" variant="ghost" size="icon" onClick={() => removeClass(selectedClass.id)} aria-label={`Remove ${selectedClass.name}`}><Trash2 className="h-4 w-4 text-red-500" /></Button></div></div><div className="max-h-48 overflow-y-auto"><table className="w-full text-sm"><thead className="sticky top-0 bg-muted text-left"><tr><th className="w-10 p-2" /><th className="p-2">Student</th><th className="p-2">Register No.</th></tr></thead><tbody>{selectedClass.students.map((student) => <tr key={student.id} className="border-t"><td className="p-2"><input type="checkbox" checked={selectedStudentIds.has(student.id)} onChange={() => toggleStudent(student.id)} /></td><td className="p-2">{student.name}</td><td className="p-2">{student.registerNumber}</td></tr>)}</tbody></table></div></section>)}</div>
+      <div className="space-y-4">{selectedClasses.length === 0 ? <p className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">Add a class above. You can change school or department and add as many classes as needed.</p> : <>
+        <div className="grid gap-3 rounded-lg border p-3 sm:grid-cols-[1fr_12rem_auto]">
+          <Input value={studentSearch} onChange={(event) => setStudentSearch(event.target.value)} placeholder="Search students or register numbers" />
+          <Select value={studentClassFilter} onValueChange={(id) => setStudentClassFilter(id || 'all')}><SelectTrigger className="w-full"><SelectValue>{(value: string | null) => value === 'all' || !value ? 'All selected classes' : selectedClasses.find((item) => item.id === value)?.name ?? 'All selected classes'}</SelectValue></SelectTrigger><SelectContent className="min-w-[18rem]"><SelectItem value="all">All selected classes</SelectItem>{selectedClasses.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent></Select>
+          <div className="flex items-center gap-2"><Button type="button" variant="outline" size="sm" onClick={() => setVisibleStudents(true)}>Select visible</Button><Button type="button" variant="outline" size="sm" onClick={() => setVisibleStudents(false)}>Clear</Button></div>
+        </div>
+        <p className="text-xs text-muted-foreground">Click selects one student. Ctrl/Cmd-click adds or removes students. Shift-click selects a range. Drag across rows to select multiple students.</p>
+        {visibleClassSections.length === 0 ? <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">No students match this search or class filter.</p> : visibleClassSections.map((selectedClass) => <section key={selectedClass.id} className="rounded-lg border"><div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3"><div><p className="font-semibold">{selectedClass.name}</p><p className="text-xs text-muted-foreground">{selectedClass.schoolName} · {selectedClass.departmentName} · {selectedClass.students.filter((student) => selectedStudentIds.has(student.id)).length}/{selectedClass.students.length} visible selected</p></div><div className="flex items-center gap-2"><Button type="button" variant="ghost" size="sm" onClick={() => setClassStudents(selectedClass, true)}>Select all</Button><Button type="button" variant="ghost" size="sm" onClick={() => setClassStudents(selectedClass, false)}>Clear</Button><Button type="button" variant="ghost" size="icon" onClick={() => removeClass(selectedClass.id)} aria-label={`Remove ${selectedClass.name}`}><Trash2 className="h-4 w-4 text-red-500" /></Button></div></div><div className="max-h-48 overflow-y-auto"><table className="w-full text-sm"><thead className="sticky top-0 bg-muted text-left"><tr><th className="w-10 p-2" /><th className="p-2">Student</th><th className="p-2">Register No.</th></tr></thead><tbody>{selectedClass.students.map((student) => <tr key={student.id} onPointerDown={(event) => handleStudentPointerDown(event, student, selectedClass)} onPointerEnter={() => handleStudentPointerEnter(student)} className={`cursor-pointer border-t select-none ${selectedStudentIds.has(student.id) ? 'bg-blue-50 dark:bg-blue-950/30' : 'hover:bg-muted/60'}`}><td className="p-2"><input type="checkbox" tabIndex={-1} checked={selectedStudentIds.has(student.id)} readOnly /></td><td className="p-2">{student.name}</td><td className="p-2">{student.registerNumber}</td></tr>)}</tbody></table></div></section>)}</>}</div>
       <DialogFooter><span className="mr-auto text-sm text-muted-foreground">{selectedStudentCount} students selected</span><Button type="button" onClick={() => setPickerOpen(false)}>Done</Button></DialogFooter>
     </DialogContent></Dialog>
   </>;
