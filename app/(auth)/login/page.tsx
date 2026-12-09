@@ -41,8 +41,8 @@ export default function LoginPage() {
       if (user?.role === 'SUPER_ADMIN') router.push('/super-admin/dashboard');
       else if (user?.role === 'ADMIN') router.push('/admin/dashboard');
       else router.push('/student/dashboard');
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Invalid credentials. Please try again.');
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Invalid credentials. Please try again.');
     }
   };
 
@@ -139,7 +139,7 @@ export default function LoginPage() {
 
             <Button 
               type="submit" 
-              className="w-full h-12 bg-slate-900 hover:bg-blue-600 dark:bg-white dark:text-slate-900 dark:hover:bg-blue-500 dark:hover:text-white transition-all duration-300 rounded-xl font-bold shadow-lg shadow-slate-900/20 dark:shadow-white/10 group overflow-hidden relative" 
+              className="w-full h-12 bg-slate-900 text-white hover:bg-blue-600 dark:bg-blue-600 dark:text-white dark:hover:bg-blue-500 transition-all duration-300 rounded-xl font-bold shadow-lg shadow-slate-900/20 dark:shadow-blue-500/20 disabled:opacity-100 disabled:bg-slate-500 disabled:text-white dark:disabled:bg-slate-700 dark:disabled:text-white group overflow-hidden relative"
               disabled={isLoading}
             >
               <div className="absolute inset-0 w-full h-full bg-gradient-to-r from-transparent via-white/20 to-transparent -translate-x-full group-hover:animate-[shimmer_1.5s_infinite]" />
