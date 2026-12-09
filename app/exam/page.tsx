@@ -2,11 +2,12 @@
 
 import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { useTheme } from 'next-themes';
 import { useExamStore } from '@/store/examStore';
 import { useProctoring } from '@/hooks/useProctoring';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { Monitor, Wifi, Calculator, AlertTriangle, ChevronRight, ChevronLeft, Flag } from 'lucide-react';
+import { Monitor, Wifi, Calculator, AlertTriangle, ChevronRight, ChevronLeft, Flag, Moon, Sun } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { api } from '@/lib/api';
 import { toast } from 'sonner';
@@ -35,6 +36,7 @@ interface RuntimeControls {
 
 function SecureExamInterface() {
   const router = useRouter();
+  const { resolvedTheme, setTheme } = useTheme();
   const searchParams = useSearchParams();
   const currentExamId = searchParams.get('id') || '';
   const {
@@ -417,7 +419,7 @@ function SecureExamInterface() {
   }
 
   return (
-    <div className="h-screen w-screen bg-slate-50 flex flex-col overflow-hidden select-none">
+    <div className="h-screen w-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 flex flex-col overflow-hidden select-none">
 
       {/* Top Security & Info Bar */}
       <header className="h-14 bg-[#1E3A8A] text-white flex items-center justify-between px-4 md:px-6 shadow-md z-10 shrink-0">
@@ -453,10 +455,21 @@ function SecureExamInterface() {
               <span className="sm:hidden">Offline</span>
             </div>
           )}
-          <div className={`hidden md:flex items-center gap-2 px-3 py-1 rounded-full text-sm font-bold ${violationsCount > 0 ? 'bg-amber-500/20 text-amber-300' : 'bg-white/10'}`}>
+          <div className={`flex items-center gap-1.5 px-2 md:px-3 py-1 rounded-full text-xs md:text-sm font-bold ${violationsCount >= maxViolations - 1 ? 'bg-red-500/30 text-red-100 animate-pulse' : violationsCount > 0 ? 'bg-amber-500/20 text-amber-200' : 'bg-white/10'}`} role="status" aria-live="polite">
             <AlertTriangle className="w-4 h-4" />
-            Violations: {violationsCount}/{maxViolations}
+            <span className="hidden sm:inline">Violations: </span>{violationsCount}/{maxViolations}
           </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
+            className="h-8 w-8 shrink-0 text-white hover:bg-white/15 hover:text-white"
+            aria-label="Toggle light and dark mode"
+            title="Toggle light and dark mode"
+          >
+            {resolvedTheme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </Button>
           <div className="text-lg md:text-xl font-mono font-bold tracking-wider tabular-nums">
             <span role="timer" aria-live="polite" aria-label={`${timeRemaining} seconds remaining`}>{formatTime(timeRemaining)}</span>
           </div>
@@ -479,9 +492,9 @@ function SecureExamInterface() {
         {/* Left: Question Panel */}
         <main className="flex-1 flex flex-col p-4 md:p-6 overflow-y-auto">
           <div className="flex justify-between items-center mb-4 md:mb-6">
-            <h2 className="text-2xl font-bold text-slate-900">Question {currentQuestionIdx + 1}</h2>
+            <h2 className="text-2xl font-bold text-slate-900 dark:text-slate-100">Question {currentQuestionIdx + 1}</h2>
             <div className="flex gap-2">
-            {calculatorEnabled && <Button variant="outline" size="sm" onClick={() => setShowCalculator(!showCalculator)} className="bg-white px-2 md:px-3 text-xs md:text-sm">
+            {calculatorEnabled && <Button variant="outline" size="sm" onClick={() => setShowCalculator(!showCalculator)} className="bg-white px-2 md:px-3 text-xs md:text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800">
               <Calculator className="w-4 h-4 md:mr-2" />
               <span className="hidden md:inline">Calculator</span>
             </Button>}
@@ -497,7 +510,7 @@ function SecureExamInterface() {
                     return next;
                   });
                 }}
-                className={`bg-white border-amber-200 hover:bg-amber-50 px-2 md:px-3 text-xs md:text-sm transition-colors ${
+                className={`bg-white border-amber-200 hover:bg-amber-50 px-2 md:px-3 text-xs md:text-sm transition-colors dark:border-amber-700/70 dark:bg-slate-900 dark:hover:bg-amber-950/40 ${
                   currentQuestion && markedForReview.has(currentQuestion.id) ? 'bg-amber-100 text-amber-700 font-bold' : 'text-amber-600'
                 }`}
               >
@@ -509,8 +522,8 @@ function SecureExamInterface() {
             </div>
           </div>
 
-          <Card className="flex-1 p-4 md:p-8 shadow-sm border-slate-200 bg-white">
-            <p className="text-base md:text-lg text-slate-800 leading-relaxed mb-6 md:mb-8">{currentQuestion.text}</p>
+          <Card className="flex-1 p-4 md:p-8 shadow-sm border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
+            <p className="text-base md:text-lg text-slate-800 leading-relaxed mb-6 md:mb-8 dark:text-slate-100">{currentQuestion.text}</p>
 
             {currentQuestion.type === 'Coding' ? (
               <CodeQuestionPanel
@@ -526,7 +539,7 @@ function SecureExamInterface() {
                 defaultValue={answers[currentQuestion.id] || ''}
                 onBlur={(e) => saveAnswer(currentQuestion.id, e.target.value)}
                 placeholder={currentQuestion.type === 'Fill in the Blank' ? 'Type your answer...' : 'Type your answer here...'}
-                className="w-full min-h-[140px] rounded-lg border border-slate-200 p-4 text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
+                className="w-full min-h-[140px] rounded-lg border border-slate-200 bg-white p-4 text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
               />
             ) : (
               <div className="space-y-3">
@@ -561,7 +574,7 @@ function SecureExamInterface() {
               size="lg"
               onClick={() => setCurrentQuestionIdx(prev => Math.max(0, prev - 1))}
               disabled={currentQuestionIdx === 0}
-              className="bg-white text-xs md:text-sm px-3 md:px-8"
+              className="bg-white text-xs md:text-sm px-3 md:px-8 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800"
             >
               <ChevronLeft className="w-4 h-4 md:w-5 md:h-5 mr-1" /> Previous
             </Button>
@@ -576,8 +589,8 @@ function SecureExamInterface() {
         </main>
 
         {/* Right: Question Palette */}
-        <aside className="w-full lg:w-80 bg-white border-t lg:border-t-0 lg:border-l border-slate-200 p-4 md:p-6 flex flex-col shrink-0 shadow-[-4px_0_24px_rgba(0,0,0,0.02)] overflow-y-auto max-h-[30vh] lg:max-h-none">
-          <h3 className="font-bold text-slate-900 mb-4">Question Palette</h3>
+        <aside className="w-full lg:w-80 bg-white border-t lg:border-t-0 lg:border-l border-slate-200 p-4 md:p-6 flex flex-col shrink-0 shadow-[-4px_0_24px_rgba(0,0,0,0.02)] overflow-y-auto max-h-[30vh] lg:max-h-none dark:border-slate-700 dark:bg-slate-900">
+          <h3 className="font-bold text-slate-900 mb-4 dark:text-slate-100">Question Palette</h3>
 
           <div className="grid grid-cols-4 gap-2 mb-8">
             {questions.map((q, i) => {
@@ -595,7 +608,7 @@ function SecureExamInterface() {
                       ? 'bg-amber-500 text-white border-amber-600'
                       : isAnswered
                         ? 'bg-green-500 text-white border-green-600'
-                        : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'
+                        : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
                   }`}
                 >
                   {i + 1}
@@ -604,13 +617,13 @@ function SecureExamInterface() {
             })}
           </div>
 
-          <div className="mt-auto space-y-3 text-sm font-medium text-slate-600 border-t pt-6">
+          <div className="mt-auto space-y-3 text-sm font-medium text-slate-600 border-t pt-6 dark:border-slate-700 dark:text-slate-300">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2"><div className="w-4 h-4 bg-green-500 rounded-sm"></div> Answered</div>
               <span>{answeredCount}</span>
             </div>
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2"><div className="w-4 h-4 bg-white border border-slate-300 rounded-sm"></div> Not Answered</div>
+              <div className="flex items-center gap-2"><div className="w-4 h-4 bg-white border border-slate-300 rounded-sm dark:border-slate-600 dark:bg-slate-800"></div> Not Answered</div>
               <span>{unansweredQuestions.length}</span>
             </div>
             <div className="flex items-center justify-between">
