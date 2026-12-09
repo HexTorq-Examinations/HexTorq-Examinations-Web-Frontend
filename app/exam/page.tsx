@@ -535,8 +535,8 @@ function SecureExamInterface() {
                   return (
                     <label
                       key={i}
-                      className={`flex items-center p-4 border rounded-lg cursor-pointer transition-all ${
-                        isSelected ? 'border-blue-500 bg-blue-50/50 ring-1 ring-blue-500' : 'border-slate-200 hover:border-blue-300 hover:bg-slate-50'
+                      className={`flex items-center p-4 border rounded-lg cursor-pointer transition-all bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100 ${
+                        isSelected ? 'border-blue-500 bg-blue-50/50 ring-1 ring-blue-500 dark:bg-blue-950/40' : 'border-slate-200 hover:border-blue-300 hover:bg-slate-50 dark:border-slate-700 dark:hover:border-blue-500 dark:hover:bg-slate-800'
                       }`}
                     >
                       <input
@@ -546,7 +546,7 @@ function SecureExamInterface() {
                         checked={isSelected}
                         onChange={() => saveAnswer(currentQuestion.id, opt)}
                       />
-                      <span className="ml-3 text-slate-700 font-medium">{opt}</span>
+                      <span className="ml-3 text-slate-700 font-medium dark:text-slate-100">{opt}</span>
                     </label>
                   );
                 })}
