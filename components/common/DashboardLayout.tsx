@@ -12,7 +12,6 @@ import { Input } from '@/components/ui/input';
 import { LogOut, Settings, User, Search, Bell, MessageSquare, ChevronLeft, ChevronRight, Moon, Sun, MoreVertical, Plus, Menu } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTheme } from 'next-themes';
-import { format } from 'date-fns';
 import { useMessagingStore } from '@/store/messagingStore';
 import { useServerClock } from '@/hooks/useServerClock';
 import { useAcademicStore } from '@/store/academicStore';
@@ -108,8 +107,10 @@ export function DashboardLayout({ children, sidebarItems, title }: DashboardLayo
     setTheme(theme === 'dark' ? 'light' : 'dark');
   };
 
-  const currentDate = serverNow ? format(serverNow, 'EEEE, MMM d, yyyy') : '';
-  const currentTime = serverNow ? format(serverNow, 'h:mm:ss a') : '';
+  // Always present the shared server clock in IST, never in the browser's
+  // configured timezone. The Date value itself is server-synchronized.
+  const currentDate = serverNow ? new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' }).format(serverNow) : '';
+  const currentTime = serverNow ? new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true }).format(serverNow) : '';
 
   return (
     <div className="flex h-screen bg-[#F8FAFC] dark:bg-[#020617] overflow-hidden font-sans">

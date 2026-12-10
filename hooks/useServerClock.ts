@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 
 // Fetches the current time from the backend once (not the device's system
@@ -8,25 +8,30 @@ import { api } from '@/lib/api';
 // displayed time stays correct even if the visitor's own clock is wrong.
 export function useServerClock() {
   const [now, setNow] = useState<Date | null>(null);
+  const baseline = useRef<{ serverEpochMs: number; capturedAt: number } | null>(null);
 
   useEffect(() => {
-    let offsetMs = 0;
     let cancelled = false;
+    const monotonicNow = () => performance.now();
+    const tick = () => {
+      if (!baseline.current) return;
+      const { serverEpochMs, capturedAt } = baseline.current;
+      setNow(new Date(serverEpochMs + monotonicNow() - capturedAt));
+    };
 
     api.get('/time', { silent: true })
       .then(({ data }) => {
         if (cancelled) return;
-        offsetMs = new Date(data.now).getTime() - Date.now();
-        setNow(new Date(Date.now() + offsetMs));
+        baseline.current = { serverEpochMs: new Date(data.now).getTime(), capturedAt: monotonicNow() };
+        tick();
       })
       .catch(() => {
-        // Fall back to the local device clock if the backend is unreachable.
-        setNow(new Date());
+        // Do not display a potentially wrong device clock when the server is unreachable.
+        baseline.current = null;
+        setNow(null);
       });
 
-    const interval = setInterval(() => {
-      setNow(new Date(Date.now() + offsetMs));
-    }, 1000);
+    const interval = setInterval(tick, 1000);
 
     return () => {
       cancelled = true;
