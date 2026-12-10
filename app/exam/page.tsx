@@ -173,6 +173,9 @@ function SecureExamInterface() {
     if (status !== 'IN_PROGRESS') return;
     refreshAttemptStatus().catch(() => {});
     const timer = setInterval(() => tickTimer(), 1000);
+    // Server status is authoritative for submission. Polling also re-syncs the
+    // monotonic countdown after a device wakes or its system clock is changed.
+    const statusPoller = setInterval(() => refreshAttemptStatus().catch(() => {}), 15_000);
     const catchUp = () => {
       tickTimer();
       refreshAttemptStatus().catch(() => {});
@@ -181,6 +184,7 @@ function SecureExamInterface() {
     window.addEventListener('focus', catchUp);
     return () => {
       clearInterval(timer);
+      clearInterval(statusPoller);
       document.removeEventListener('visibilitychange', catchUp);
       window.removeEventListener('focus', catchUp);
     };

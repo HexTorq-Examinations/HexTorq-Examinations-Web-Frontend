@@ -98,6 +98,22 @@ const scheduleRetry = () => {
 };
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : 'Synchronization failed';
 const authExpiredMessage = 'Your session expired before the saved exam progress could sync. Sign in again on this device to resume synchronization.';
+// The device clock can be wrong or corrected while an exam is open. Once the
+// server gives us a deadline, count down with the browser's monotonic clock
+// instead of Date.now(), which is affected by operating-system time changes.
+let deadlineClock: { expiresAt: number; remainingSeconds: number; capturedAt: number } | null = null;
+const monotonicNow = () => typeof performance !== 'undefined' ? performance.now() : 0;
+const synchronizeDeadlineClock = (expiresAt: number, serverNow: string) => {
+  const remainingSeconds = Math.max(0, Math.ceil((expiresAt - new Date(serverNow).getTime()) / 1000));
+  deadlineClock = { expiresAt, remainingSeconds, capturedAt: monotonicNow() };
+  return remainingSeconds;
+};
+const monotonicRemainingSeconds = (expiresAt: number, serverTimeOffsetMs: number) => {
+  if (deadlineClock?.expiresAt === expiresAt) return Math.max(0, Math.ceil(deadlineClock.remainingSeconds - (monotonicNow() - deadlineClock.capturedAt) / 1000));
+  // A persisted attempt is immediately re-synchronized from the server when
+  // the exam page loads; this is only a short fallback before that response.
+  return serverRemainingSeconds(expiresAt, serverTimeOffsetMs);
+};
 
 interface ExamState {
   examId: string | null;
@@ -196,7 +212,7 @@ export const useExamStore = create<ExamState>()(
           startTime: new Date(data.startedAt).getTime(),
           expiresAt,
           serverTimeOffsetMs,
-          timeRemaining: serverRemainingSeconds(expiresAt, serverTimeOffsetMs),
+          timeRemaining: synchronizeDeadlineClock(expiresAt, data.serverNow),
           violations: ((data.violations || []) as Violation[]).map(normalizeViolation),
           maxViolations: data.maxViolations || 5,
           calculatorEnabled: !!data.calculatorEnabled,
@@ -229,7 +245,7 @@ export const useExamStore = create<ExamState>()(
             startTime: new Date(snapshot.startedAt).getTime(),
             expiresAt,
             serverTimeOffsetMs,
-            timeRemaining: serverRemainingSeconds(expiresAt, serverTimeOffsetMs),
+            timeRemaining: synchronizeDeadlineClock(expiresAt, snapshot.serverNow),
             violations: (snapshot.violations || []).map(normalizeViolation),
             maxViolations: snapshot.maxViolations || 5,
             calculatorEnabled: !!snapshot.calculatorEnabled,
@@ -268,7 +284,7 @@ export const useExamStore = create<ExamState>()(
           set({
             expiresAt,
             serverTimeOffsetMs,
-            timeRemaining: serverRemainingSeconds(expiresAt, serverTimeOffsetMs),
+            timeRemaining: synchronizeDeadlineClock(expiresAt, data.serverNow),
           });
         }
       },
@@ -295,9 +311,12 @@ export const useExamStore = create<ExamState>()(
         const { status, expiresAt, serverTimeOffsetMs } = get();
         if (status !== 'IN_PROGRESS' || !expiresAt) return;
 
-        const remaining = serverRemainingSeconds(expiresAt, serverTimeOffsetMs);
+        const remaining = monotonicRemainingSeconds(expiresAt, serverTimeOffsetMs);
         set({ timeRemaining: remaining });
-        if (remaining === 0) get().endExam('COMPLETED');
+        // Only the server may finalize an attempt. This prevents an incorrect
+        // client clock from submitting an exam early; status polling and the
+        // deadline worker enforce the server-side deadline.
+        if (remaining === 0) get().refreshAttemptStatus().catch(() => {});
       },
 
       // Violations are decided locally (so a lost connection can't let a student dodge
@@ -469,8 +488,9 @@ export const useExamStore = create<ExamState>()(
         set({ myMappings: data });
       },
 
-      clearSession: () => {
-        resetRetry();
+        clearSession: () => {
+          resetRetry();
+          deadlineClock = null;
         set({
           status: 'NOT_STARTED',
           examId: null,
