@@ -450,9 +450,15 @@ export function LiveMonitorView({ role }: { role: 'admin' | 'super-admin' }) {
       .sort((a, b) => latestViolationTime(b) - latestViolationTime(a)),
     // Students with the least time left bubble to the top, so anyone about
     // to run out of time is easy to spot at a glance.
+    // Keep students with violations in the dedicated alert group *and* in
+    // Writing, where invigilators normally watch the whole active class. Put
+    // them first there so the red violation panel is immediately noticeable.
     writing: selectedMapping.students
-      .filter((student) => ['IN_PROGRESS', 'FINALIZING'].includes(student.status) && student.violationsCount === 0)
-      .sort((a, b) => new Date(a.expiresAt || 0).getTime() - new Date(b.expiresAt || 0).getTime()),
+      .filter((student) => ['IN_PROGRESS', 'FINALIZING'].includes(student.status))
+      .sort((a, b) => {
+        const violationDifference = Number(b.violationsCount > 0) - Number(a.violationsCount > 0);
+        return violationDifference || new Date(a.expiresAt || 0).getTime() - new Date(b.expiresAt || 0).getTime();
+      }),
     finished: selectedMapping.students.filter((student) => student.status === 'COMPLETED' && student.violationsCount === 0),
     notStarted: selectedMapping.students.filter((student) => ['NOT_STARTED', 'RESET'].includes(student.status)),
   } : null;
