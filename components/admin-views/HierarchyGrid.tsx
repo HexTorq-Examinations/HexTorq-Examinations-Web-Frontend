@@ -22,6 +22,15 @@ interface HierarchyItem {
   schoolCount?: number;
   departmentCount?: number;
   classCount?: number;
+  yearOfStudy?: number | null;
+  degreeLevel?: 'UG' | 'PG';
+}
+
+interface HierarchyGroup {
+  key: string;
+  label: string;
+  description?: string;
+  items: HierarchyItem[];
 }
 
 interface HierarchyGridProps {
@@ -32,15 +41,22 @@ interface HierarchyGridProps {
   isLoading: boolean;
   emptyDescription: string;
   onSelect: (id: string) => void;
-  onAdd: (name: string) => Promise<void>;
-  onEdit: (id: string, name: string) => Promise<void>;
+  onAdd: (name: string, yearOfStudy?: number, degreeLevel?: 'UG' | 'PG') => Promise<void>;
+  onEdit: (id: string, name: string, yearOfStudy?: number, degreeLevel?: 'UG' | 'PG') => Promise<void>;
   onDelete: (id: string) => Promise<void>;
+  requireYearOfStudy?: boolean;
+  requireDegreeLevel?: boolean;
+  groups?: HierarchyGroup[];
 }
 
-const getChildCount = (item: HierarchyItem): number | undefined =>
-  item.schoolCount ?? item.departmentCount ?? item.classCount ?? item.studentCount;
+const countMetrics = (item: HierarchyItem) => [
+  item.schoolCount !== undefined && { label: 'Schools', value: item.schoolCount },
+  item.departmentCount !== undefined && { label: 'Departments', value: item.departmentCount },
+  item.classCount !== undefined && { label: 'Classes', value: item.classCount },
+  item.studentCount !== undefined && { label: 'Students', value: item.studentCount },
+].filter((metric): metric is { label: string; value: number } => Boolean(metric));
 
-export function HierarchyGrid({ itemLabel, childLabel = 'student', items, isLoading, emptyDescription, onSelect, onAdd, onEdit, onDelete }: HierarchyGridProps) {
+export function HierarchyGrid({ itemLabel, childLabel = 'student', items, isLoading, emptyDescription, onSelect, onAdd, onEdit, onDelete, requireYearOfStudy = false, requireDegreeLevel = false, groups }: HierarchyGridProps) {
   const [formOpen, setFormOpen] = useState(false);
   const [itemToEdit, setItemToEdit] = useState<HierarchyItem | null>(null);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
@@ -71,13 +87,20 @@ export function HierarchyGrid({ itemLabel, childLabel = 'student', items, isLoad
     }
   };
 
-  const handleFormSubmit = async (name: string) => {
+  const handleFormSubmit = async (name: string, yearOfStudy?: number, degreeLevel?: 'UG' | 'PG') => {
     if (itemToEdit?.id) {
-      await onEdit(itemToEdit.id, name);
+      await onEdit(itemToEdit.id, name, yearOfStudy, degreeLevel);
     } else {
-      await onAdd(name);
+      await onAdd(name, yearOfStudy, degreeLevel);
     }
   };
+
+  const displayItems = groups
+    ? groups.flatMap((group) => [
+      { kind: 'group' as const, key: group.key, label: group.label, description: group.description },
+      ...group.items.map((item) => ({ kind: 'item' as const, item })),
+    ])
+    : items.map((item) => ({ kind: 'item' as const, item }));
 
   return (
     <div className="space-y-4">
@@ -93,10 +116,14 @@ export function HierarchyGrid({ itemLabel, childLabel = 'student', items, isLoad
             <Card key={i} className="border-slate-200 dark:border-slate-800 animate-pulse h-24" />
           ))}
         </div>
-      ) : items.length > 0 ? (
+      ) : displayItems.length > 0 ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-          {items.map((item) => {
-            const childCount = getChildCount(item);
+          {displayItems.map((entry) => {
+            if (entry.kind === 'group') {
+              return <div key={entry.key} className="col-span-full flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-200 pb-2 pt-3 first:pt-0 dark:border-slate-800"><h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">{entry.label}</h3>{entry.description && <p className="text-sm text-slate-500">{entry.description}</p>}</div>;
+            }
+            const { item } = entry;
+            const metrics = countMetrics(item);
             return (
             <Card
               key={item.id}
@@ -109,9 +136,12 @@ export function HierarchyGrid({ itemLabel, childLabel = 'student', items, isLoad
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="font-semibold text-slate-900 dark:text-slate-100 truncate">{item.name}</p>
-                  {childCount !== undefined && (
-                    <p className="text-xs text-slate-500">{childCount} {childLabel}{childCount === 1 ? '' : 's'}</p>
-                  )}
+                  {item.yearOfStudy && <p className="mt-1 text-xs font-medium text-blue-600 dark:text-blue-400">{item.degreeLevel || 'UG'} · Year {item.yearOfStudy}</p>}
+                  {metrics.length > 0 ? (
+                    <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-500">
+                      {metrics.map((metric) => <span key={metric.label}><strong className="font-semibold text-slate-700 dark:text-slate-300">{metric.value}</strong> {metric.label}</span>)}
+                    </div>
+                  ) : childLabel ? <p className="text-xs text-slate-500">No {childLabel}s yet</p> : null}
                 </div>
                 <DropdownMenu>
                   <DropdownMenuTrigger
@@ -154,7 +184,11 @@ export function HierarchyGrid({ itemLabel, childLabel = 'student', items, isLoad
         title={itemToEdit ? `Rename ${itemLabel}` : `Add ${itemLabel}`}
         description={itemToEdit ? `Update the name for this ${itemLabel.toLowerCase()}.` : `Create a new ${itemLabel.toLowerCase()}.`}
         label={itemLabel}
-        initialValue={itemToEdit?.name}
+          initialValue={itemToEdit?.name}
+          initialYearOfStudy={itemToEdit?.yearOfStudy}
+          initialDegreeLevel={itemToEdit?.degreeLevel}
+          requireYearOfStudy={requireYearOfStudy}
+          requireDegreeLevel={requireDegreeLevel}
         onSubmit={handleFormSubmit}
       />
 

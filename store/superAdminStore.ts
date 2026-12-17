@@ -2,6 +2,9 @@ import { create } from 'zustand';
 import { api } from '@/lib/api';
 import { toast } from 'sonner';
 
+export interface GridMeta { page: number; pageSize: number; total: number; totalPages: number; }
+export interface GridQuery { page?: number; pageSize?: number; search?: string; sortBy?: string; order?: 'asc' | 'desc'; }
+
 export interface AdminUser {
   id: string;
   name: string;
@@ -25,35 +28,40 @@ export interface Organization {
   plan: 'Enterprise' | 'Pro' | 'Basic';
   timezone: string;
   studentsCount: number;
+  adminCount?: number;
   createdAt: string;
 }
 
 interface SuperAdminState {
   admins: AdminUser[];
+  adminsMeta: GridMeta;
   organizations: Organization[];
+  organizationsMeta: GridMeta;
   isLoading: boolean;
 
-  fetchAdmins: () => Promise<void>;
+  fetchAdmins: (query?: GridQuery) => Promise<void>;
   addAdmin: (admin: Omit<AdminUser, 'id' | 'lastLogin'>) => Promise<void>;
   updateAdmin: (id: string, admin: Partial<AdminUser>) => Promise<void>;
   deleteAdmin: (id: string) => Promise<void>;
 
-  fetchOrganizations: () => Promise<void>;
+  fetchOrganizations: (query?: GridQuery) => Promise<void>;
   addOrganization: (org: Omit<Organization, 'id' | 'createdAt' | 'studentsCount'>) => Promise<void>;
   updateOrganization: (id: string, org: Partial<Organization>) => Promise<void>;
   deleteOrganization: (id: string) => Promise<void>;
 }
 
-export const useSuperAdminStore = create<SuperAdminState>()((set, get) => ({
+export const useSuperAdminStore = create<SuperAdminState>()((set) => ({
   admins: [],
+  adminsMeta: { page: 1, pageSize: 20, total: 0, totalPages: 1 },
   organizations: [],
+  organizationsMeta: { page: 1, pageSize: 20, total: 0, totalPages: 1 },
   isLoading: false,
 
   // Admins
-  fetchAdmins: async () => {
+  fetchAdmins: async (query = {}) => {
     set({ isLoading: true });
-    const { data } = await api.get('/admins');
-    set({ admins: data, isLoading: false });
+    const { data } = await api.get('/admins', { params: { page: query.page ?? 1, pageSize: query.pageSize ?? 20, ...query } });
+    set({ admins: data.data, adminsMeta: data.meta, isLoading: false });
   },
   addAdmin: async (adminData) => {
     set({ isLoading: true });
@@ -92,10 +100,10 @@ export const useSuperAdminStore = create<SuperAdminState>()((set, get) => ({
   },
 
   // Organizations
-  fetchOrganizations: async () => {
+  fetchOrganizations: async (query = {}) => {
     set({ isLoading: true });
-    const { data } = await api.get('/organizations');
-    set({ organizations: data, isLoading: false });
+    const { data } = await api.get('/organizations', { params: { page: query.page ?? 1, pageSize: query.pageSize ?? 20, ...query } });
+    set({ organizations: data.data, organizationsMeta: data.meta, isLoading: false });
   },
   addOrganization: async (orgData) => {
     set({ isLoading: true });

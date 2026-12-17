@@ -6,7 +6,7 @@ import { usePathname } from 'next/navigation';
 
 const sidebarItems = [
   { name: 'Dashboard', href: '/admin/dashboard', icon: LayoutDashboard },
-  { name: 'Students', href: '/admin/students', icon: GraduationCap },
+  { name: 'Students', href: '/admin/students?reset=1', icon: GraduationCap },
   { name: 'Exams', href: '/admin/exams', icon: ClipboardCheck },
   { name: 'Exam Mapping', href: '/admin/exam-mapping', icon: CalendarDays },
   { name: 'Live Monitor', href: '/admin/live-monitor', icon: MonitorPlay },

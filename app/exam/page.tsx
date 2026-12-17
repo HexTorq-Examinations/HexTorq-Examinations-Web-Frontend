@@ -2,11 +2,12 @@
 
 import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { useTheme } from 'next-themes';
 import { useExamStore } from '@/store/examStore';
 import { useProctoring } from '@/hooks/useProctoring';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { Monitor, Wifi, Calculator, AlertTriangle, ChevronRight, ChevronLeft, Flag } from 'lucide-react';
+import { Monitor, Wifi, Calculator, AlertTriangle, ChevronRight, ChevronLeft, Flag, Moon, Sun } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { api } from '@/lib/api';
 import { toast } from 'sonner';
@@ -35,6 +36,7 @@ interface RuntimeControls {
 
 function SecureExamInterface() {
   const router = useRouter();
+  const { resolvedTheme, setTheme } = useTheme();
   const searchParams = useSearchParams();
   const currentExamId = searchParams.get('id') || '';
   const {
@@ -45,6 +47,8 @@ function SecureExamInterface() {
   const [runtimeControls, setRuntimeControls] = useState<RuntimeControls>({ strictFullscreen: true, disableClipboard: true });
   const { violationsCount, maxViolations, hasExceededViolations, isTerminated } = useProctoring(runtimeControls);
   const pendingSyncCount = unsyncedQuestionIds.length + unsyncedViolationIds.length + (pendingSubmitStatus ? 1 : 0);
+  const latestViolation = violations[violations.length - 1];
+  const fullscreenViolation = latestViolation?.type === 'TAB_SWITCH' || latestViolation?.type === 'BLUR' || latestViolation?.type === 'FULLSCREEN_EXIT';
 
   const [currentQuestionIdx, setCurrentQuestionIdx] = useState(0);
   const [lastViolationCount, setLastViolationCount] = useState(0);
@@ -169,6 +173,9 @@ function SecureExamInterface() {
     if (status !== 'IN_PROGRESS') return;
     refreshAttemptStatus().catch(() => {});
     const timer = setInterval(() => tickTimer(), 1000);
+    // Server status is authoritative for submission. Polling also re-syncs the
+    // monotonic countdown after a device wakes or its system clock is changed.
+    const statusPoller = setInterval(() => refreshAttemptStatus().catch(() => {}), 15_000);
     const catchUp = () => {
       tickTimer();
       refreshAttemptStatus().catch(() => {});
@@ -177,6 +184,7 @@ function SecureExamInterface() {
     window.addEventListener('focus', catchUp);
     return () => {
       clearInterval(timer);
+      clearInterval(statusPoller);
       document.removeEventListener('visibilitychange', catchUp);
       window.removeEventListener('focus', catchUp);
     };
@@ -417,7 +425,7 @@ function SecureExamInterface() {
   }
 
   return (
-    <div className="h-screen w-screen bg-slate-50 flex flex-col overflow-hidden select-none">
+    <div className="h-screen w-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 flex flex-col overflow-hidden select-none">
 
       {/* Top Security & Info Bar */}
       <header className="h-14 bg-[#1E3A8A] text-white flex items-center justify-between px-4 md:px-6 shadow-md z-10 shrink-0">
@@ -453,10 +461,21 @@ function SecureExamInterface() {
               <span className="sm:hidden">Offline</span>
             </div>
           )}
-          <div className={`hidden md:flex items-center gap-2 px-3 py-1 rounded-full text-sm font-bold ${violationsCount > 0 ? 'bg-amber-500/20 text-amber-300' : 'bg-white/10'}`}>
+          <div className={`flex items-center gap-1.5 px-2 md:px-3 py-1 rounded-full text-xs md:text-sm font-bold ${violationsCount >= maxViolations - 1 ? 'bg-red-500/30 text-red-100 animate-pulse' : violationsCount > 0 ? 'bg-amber-500/20 text-amber-200' : 'bg-white/10'}`} role="status" aria-live="polite">
             <AlertTriangle className="w-4 h-4" />
-            Violations: {violationsCount}/{maxViolations}
+            <span className="hidden sm:inline">Violations: </span>{violationsCount}/{maxViolations}
           </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
+            className="h-8 w-8 shrink-0 text-white hover:bg-white/15 hover:text-white"
+            aria-label="Toggle light and dark mode"
+            title="Toggle light and dark mode"
+          >
+            {resolvedTheme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </Button>
           <div className="text-lg md:text-xl font-mono font-bold tracking-wider tabular-nums">
             <span role="timer" aria-live="polite" aria-label={`${timeRemaining} seconds remaining`}>{formatTime(timeRemaining)}</span>
           </div>
@@ -479,9 +498,9 @@ function SecureExamInterface() {
         {/* Left: Question Panel */}
         <main className="flex-1 flex flex-col p-4 md:p-6 overflow-y-auto">
           <div className="flex justify-between items-center mb-4 md:mb-6">
-            <h2 className="text-2xl font-bold text-slate-900">Question {currentQuestionIdx + 1}</h2>
+            <h2 className="text-2xl font-bold text-slate-900 dark:text-slate-100">Question {currentQuestionIdx + 1}</h2>
             <div className="flex gap-2">
-            {calculatorEnabled && <Button variant="outline" size="sm" onClick={() => setShowCalculator(!showCalculator)} className="bg-white px-2 md:px-3 text-xs md:text-sm">
+            {calculatorEnabled && <Button variant="outline" size="sm" onClick={() => setShowCalculator(!showCalculator)} className="bg-white px-2 md:px-3 text-xs md:text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800">
               <Calculator className="w-4 h-4 md:mr-2" />
               <span className="hidden md:inline">Calculator</span>
             </Button>}
@@ -497,7 +516,7 @@ function SecureExamInterface() {
                     return next;
                   });
                 }}
-                className={`bg-white border-amber-200 hover:bg-amber-50 px-2 md:px-3 text-xs md:text-sm transition-colors ${
+                className={`bg-white border-amber-200 hover:bg-amber-50 px-2 md:px-3 text-xs md:text-sm transition-colors dark:border-amber-700/70 dark:bg-slate-900 dark:hover:bg-amber-950/40 ${
                   currentQuestion && markedForReview.has(currentQuestion.id) ? 'bg-amber-100 text-amber-700 font-bold' : 'text-amber-600'
                 }`}
               >
@@ -509,8 +528,8 @@ function SecureExamInterface() {
             </div>
           </div>
 
-          <Card className="flex-1 p-4 md:p-8 shadow-sm border-slate-200 bg-white">
-            <p className="text-base md:text-lg text-slate-800 leading-relaxed mb-6 md:mb-8">{currentQuestion.text}</p>
+          <Card className="flex-1 p-4 md:p-8 shadow-sm border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
+            <p className="text-base md:text-lg text-slate-800 leading-relaxed mb-6 md:mb-8 dark:text-slate-100">{currentQuestion.text}</p>
 
             {currentQuestion.type === 'Coding' ? (
               <CodeQuestionPanel
@@ -526,7 +545,7 @@ function SecureExamInterface() {
                 defaultValue={answers[currentQuestion.id] || ''}
                 onBlur={(e) => saveAnswer(currentQuestion.id, e.target.value)}
                 placeholder={currentQuestion.type === 'Fill in the Blank' ? 'Type your answer...' : 'Type your answer here...'}
-                className="w-full min-h-[140px] rounded-lg border border-slate-200 p-4 text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
+                className="w-full min-h-[140px] rounded-lg border border-slate-200 bg-white p-4 text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
               />
             ) : (
               <div className="space-y-3">
@@ -535,8 +554,8 @@ function SecureExamInterface() {
                   return (
                     <label
                       key={i}
-                      className={`flex items-center p-4 border rounded-lg cursor-pointer transition-all ${
-                        isSelected ? 'border-blue-500 bg-blue-50/50 ring-1 ring-blue-500' : 'border-slate-200 hover:border-blue-300 hover:bg-slate-50'
+                      className={`flex items-center p-4 border rounded-lg cursor-pointer transition-all bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100 ${
+                        isSelected ? 'border-blue-500 bg-blue-50/50 ring-1 ring-blue-500 dark:bg-blue-950/40' : 'border-slate-200 hover:border-blue-300 hover:bg-slate-50 dark:border-slate-700 dark:hover:border-blue-500 dark:hover:bg-slate-800'
                       }`}
                     >
                       <input
@@ -546,7 +565,7 @@ function SecureExamInterface() {
                         checked={isSelected}
                         onChange={() => saveAnswer(currentQuestion.id, opt)}
                       />
-                      <span className="ml-3 text-slate-700 font-medium">{opt}</span>
+                      <span className="ml-3 text-slate-700 font-medium dark:text-slate-100">{opt}</span>
                     </label>
                   );
                 })}
@@ -561,7 +580,7 @@ function SecureExamInterface() {
               size="lg"
               onClick={() => setCurrentQuestionIdx(prev => Math.max(0, prev - 1))}
               disabled={currentQuestionIdx === 0}
-              className="bg-white text-xs md:text-sm px-3 md:px-8"
+              className="bg-white text-xs md:text-sm px-3 md:px-8 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800"
             >
               <ChevronLeft className="w-4 h-4 md:w-5 md:h-5 mr-1" /> Previous
             </Button>
@@ -576,8 +595,8 @@ function SecureExamInterface() {
         </main>
 
         {/* Right: Question Palette */}
-        <aside className="w-full lg:w-80 bg-white border-t lg:border-t-0 lg:border-l border-slate-200 p-4 md:p-6 flex flex-col shrink-0 shadow-[-4px_0_24px_rgba(0,0,0,0.02)] overflow-y-auto max-h-[30vh] lg:max-h-none">
-          <h3 className="font-bold text-slate-900 mb-4">Question Palette</h3>
+        <aside className="w-full lg:w-80 bg-white border-t lg:border-t-0 lg:border-l border-slate-200 p-4 md:p-6 flex flex-col shrink-0 shadow-[-4px_0_24px_rgba(0,0,0,0.02)] overflow-y-auto max-h-[30vh] lg:max-h-none dark:border-slate-700 dark:bg-slate-900">
+          <h3 className="font-bold text-slate-900 mb-4 dark:text-slate-100">Question Palette</h3>
 
           <div className="grid grid-cols-4 gap-2 mb-8">
             {questions.map((q, i) => {
@@ -595,7 +614,7 @@ function SecureExamInterface() {
                       ? 'bg-amber-500 text-white border-amber-600'
                       : isAnswered
                         ? 'bg-green-500 text-white border-green-600'
-                        : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'
+                        : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
                   }`}
                 >
                   {i + 1}
@@ -604,13 +623,13 @@ function SecureExamInterface() {
             })}
           </div>
 
-          <div className="mt-auto space-y-3 text-sm font-medium text-slate-600 border-t pt-6">
+          <div className="mt-auto space-y-3 text-sm font-medium text-slate-600 border-t pt-6 dark:border-slate-700 dark:text-slate-300">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2"><div className="w-4 h-4 bg-green-500 rounded-sm"></div> Answered</div>
               <span>{answeredCount}</span>
             </div>
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2"><div className="w-4 h-4 bg-white border border-slate-300 rounded-sm"></div> Not Answered</div>
+              <div className="flex items-center gap-2"><div className="w-4 h-4 bg-white border border-slate-300 rounded-sm dark:border-slate-600 dark:bg-slate-800"></div> Not Answered</div>
               <span>{unansweredQuestions.length}</span>
             </div>
             <div className="flex items-center justify-between">
@@ -663,17 +682,18 @@ function SecureExamInterface() {
                 <h2 className="text-3xl font-bold uppercase tracking-wider">Security Alert</h2>
               </div>
               <div className="p-8 text-center space-y-6">
-                <p className="text-xl font-medium">
-                  Secure Exam Mode was interrupted.
-                </p>
+                <p className="text-xl font-medium">Security violation detected.</p>
                 <div className="bg-red-500/10 border border-red-500/20 p-4 rounded-lg text-red-400 font-bold text-xl">
                   Violation {violationsCount} of {maxViolations}
                   {violationsCount === maxViolations - 1 && <span className="block text-sm mt-1">FINAL WARNING</span>}
                 </div>
+                {latestViolation && <p className="rounded-lg bg-slate-800 px-4 py-3 text-sm text-slate-200">{latestViolation.description}</p>}
                 <p className="text-slate-400">
-                  {runtimeControls.strictFullscreen
+                  {fullscreenViolation && runtimeControls.strictFullscreen
                     ? 'You must return to fullscreen mode to continue your exam. Do not leave the exam window.'
-                    : 'Return to the exam window to continue. Do not leave the exam window.'}
+                    : fullscreenViolation
+                      ? 'Return to the exam window to continue. Do not leave the exam window.'
+                      : 'Review this warning, then resume your exam. Do not use blocked shortcuts or developer tools.'}
                 </p>
                 <div className="pt-4 flex flex-col gap-3">
                   <Button
@@ -681,7 +701,7 @@ function SecureExamInterface() {
                     className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-14 text-lg"
                     onClick={async () => {
                       try {
-                        if (runtimeControls.strictFullscreen) {
+                        if (fullscreenViolation && runtimeControls.strictFullscreen && !document.fullscreenElement) {
                           await document.documentElement.requestFullscreen();
                         }
                         setIsPaused(false);
@@ -690,7 +710,7 @@ function SecureExamInterface() {
                       }
                     }}
                   >
-                    {runtimeControls.strictFullscreen ? 'Return to Fullscreen' : 'Resume Exam'}
+                    {fullscreenViolation && runtimeControls.strictFullscreen ? 'Return to Fullscreen' : 'Resume Exam'}
                   </Button>
                   <Button
                     variant="ghost"

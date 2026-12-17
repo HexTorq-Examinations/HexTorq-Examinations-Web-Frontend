@@ -28,6 +28,36 @@ export interface ExamHistoryEntry {
   date: number;
 }
 
+export interface ExamHistoryMeta {
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+}
+
+export interface ExamHistorySummary {
+  totalCompleted: number;
+  totalDurationMinutes: number;
+  lastExamAt: number | null;
+  publishedCount: number;
+  pendingCount: number;
+  totalObtained: number;
+  totalPossible: number;
+  bestScorePercent: number | null;
+  subjects: { subject: string; obtained: number; total: number; percent: number }[];
+}
+
+export interface ExamHistoryQuery {
+  page?: number;
+  pageSize?: number;
+  search?: string;
+  status?: string;
+  attemptStatus?: string;
+  excludeTests?: boolean;
+  sortBy?: string;
+  order?: 'asc' | 'desc';
+}
+
 export interface AttemptQuestion {
   id: string;
   text: string;
@@ -67,6 +97,22 @@ const scheduleRetry = () => {
 };
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : 'Synchronization failed';
 const authExpiredMessage = 'Your session expired before the saved exam progress could sync. Sign in again on this device to resume synchronization.';
+// The device clock can be wrong or corrected while an exam is open. Once the
+// server gives us a deadline, count down with the browser's monotonic clock
+// instead of Date.now(), which is affected by operating-system time changes.
+let deadlineClock: { expiresAt: number; remainingSeconds: number; capturedAt: number } | null = null;
+const monotonicNow = () => typeof performance !== 'undefined' ? performance.now() : 0;
+const synchronizeDeadlineClock = (expiresAt: number, serverNow: string) => {
+  const remainingSeconds = Math.max(0, Math.ceil((expiresAt - new Date(serverNow).getTime()) / 1000));
+  deadlineClock = { expiresAt, remainingSeconds, capturedAt: monotonicNow() };
+  return remainingSeconds;
+};
+const monotonicRemainingSeconds = (expiresAt: number, serverTimeOffsetMs: number) => {
+  if (deadlineClock?.expiresAt === expiresAt) return Math.max(0, Math.ceil(deadlineClock.remainingSeconds - (monotonicNow() - deadlineClock.capturedAt) / 1000));
+  // A persisted attempt is immediately re-synchronized from the server when
+  // the exam page loads; this is only a short fallback before that response.
+  return serverRemainingSeconds(expiresAt, serverTimeOffsetMs);
+};
 
 // Exam attempts must never survive in a shared computer's browser storage.
 // The backend owns the canonical attempt, answers, violations, and deadline;
@@ -90,6 +136,10 @@ interface ExamState {
   calculatorEnabled: boolean;
   answers: Record<string, string>; // questionId -> answer text
   examHistory: ExamHistoryEntry[];
+  examHistoryPage: ExamHistoryEntry[];
+  examHistoryMeta: ExamHistoryMeta;
+  examHistorySummary: ExamHistorySummary;
+  isExamHistoryLoading: boolean;
   myMappings: ExamMapping[];
 
   // Offline-resilience bookkeeping. Everything the student enters is applied to local
@@ -114,7 +164,7 @@ interface ExamState {
   saveAnswer: (questionId: string, answer: string) => void;
   clearSession: () => void;
   fetchExamHistory: () => Promise<void>;
-  fetchMyMappings: () => Promise<void>;
+  fetchExamHistoryPage: (query?: ExamHistoryQuery) => Promise<void>;  fetchMyMappings: () => Promise<void>;
   setOnlineStatus: (online: boolean) => void;
   flushPending: () => Promise<void>;
 }
@@ -134,6 +184,20 @@ export const useExamStore = create<ExamState>()(
       calculatorEnabled: false,
       answers: {},
       examHistory: [],
+      examHistoryPage: [],
+      examHistoryMeta: { page: 1, pageSize: 20, total: 0, totalPages: 1 },
+      examHistorySummary: {
+        totalCompleted: 0,
+        totalDurationMinutes: 0,
+        lastExamAt: null,
+        publishedCount: 0,
+        pendingCount: 0,
+        totalObtained: 0,
+        totalPossible: 0,
+        bestScorePercent: null,
+        subjects: [],
+      },
+      isExamHistoryLoading: false,
       myMappings: [],
 
       unsyncedQuestionIds: [],
@@ -154,7 +218,7 @@ export const useExamStore = create<ExamState>()(
           startTime: new Date(data.startedAt).getTime(),
           expiresAt,
           serverTimeOffsetMs,
-          timeRemaining: serverRemainingSeconds(expiresAt, serverTimeOffsetMs),
+          timeRemaining: synchronizeDeadlineClock(expiresAt, data.serverNow),
           violations: ((data.violations || []) as Violation[]).map(normalizeViolation),
           maxViolations: data.maxViolations || 5,
           calculatorEnabled: !!data.calculatorEnabled,
@@ -187,7 +251,7 @@ export const useExamStore = create<ExamState>()(
             startTime: new Date(snapshot.startedAt).getTime(),
             expiresAt,
             serverTimeOffsetMs,
-            timeRemaining: serverRemainingSeconds(expiresAt, serverTimeOffsetMs),
+            timeRemaining: synchronizeDeadlineClock(expiresAt, snapshot.serverNow),
             violations: (snapshot.violations || []).map(normalizeViolation),
             maxViolations: snapshot.maxViolations || 5,
             calculatorEnabled: !!snapshot.calculatorEnabled,
@@ -226,7 +290,7 @@ export const useExamStore = create<ExamState>()(
           set({
             expiresAt,
             serverTimeOffsetMs,
-            timeRemaining: serverRemainingSeconds(expiresAt, serverTimeOffsetMs),
+            timeRemaining: synchronizeDeadlineClock(expiresAt, data.serverNow),
           });
         }
       },
@@ -253,10 +317,10 @@ export const useExamStore = create<ExamState>()(
         const { status, expiresAt, serverTimeOffsetMs } = get();
         if (status !== 'IN_PROGRESS' || !expiresAt) return;
 
-        const remaining = serverRemainingSeconds(expiresAt, serverTimeOffsetMs);
+        const remaining = monotonicRemainingSeconds(expiresAt, serverTimeOffsetMs);
         set({ timeRemaining: remaining });
-        // The server/deadline worker decides completion. A shared or wrongly
-        // configured client must never submit an attempt on its own.
+        // Only the server may finalize an attempt. This prevents an incorrect
+        // client clock or shared workstation from submitting an attempt early.
         if (remaining === 0) get().refreshAttemptStatus().catch(() => {});
       },
 
@@ -412,14 +476,27 @@ export const useExamStore = create<ExamState>()(
         set({ examHistory: data });
       },
 
+      fetchExamHistoryPage: async (query = {}) => {
+        set({ isExamHistoryLoading: true });
+        try {
+          const { data } = await api.get('/exams/history/me', {
+            params: { page: query.page ?? 1, pageSize: query.pageSize ?? 20, ...query },
+          });
+          set({ examHistoryPage: data.data, examHistoryMeta: data.meta, examHistorySummary: data.summary });
+        } finally {
+          set({ isExamHistoryLoading: false });
+        }
+      },
+
       fetchMyMappings: async () => {
         const { data } = await api.get('/exam-mappings/mine');
         set({ myMappings: data });
       },
 
-        clearSession: () => {
+      clearSession: () => {
           resetRetry();
           clearExamBrowserState();
+          deadlineClock = null;
         set({
           status: 'NOT_STARTED',
           examId: null,

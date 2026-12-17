@@ -1,16 +1,18 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { PageHeader } from '@/components/common/PageHeader';
 import { HierarchyGrid } from '@/components/admin-views/HierarchyGrid';
-import { StudentsView } from '@/components/admin-views/StudentsView';
 import { EmptyState } from '@/components/common/EmptyState';
 import { FolderOpen } from 'lucide-react';
 import { useAcademicStore } from '@/store/academicStore';
 
-type Level = 'schools' | 'departments' | 'classes' | 'students';
+type Level = 'schools' | 'departments' | 'classes';
 
 export default function AdminStudents() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const {
     selectedBatchId, batches,
     schools, departments, classes,
@@ -24,21 +26,72 @@ export default function AdminStudents() {
   const [level, setLevel] = useState<Level>('schools');
   const [selectedSchoolId, setSelectedSchoolId] = useState<string | null>(null);
   const [selectedDepartmentId, setSelectedDepartmentId] = useState<string | null>(null);
-  const [selectedClassId, setSelectedClassId] = useState<string | null>(null);
 
   const selectedBatch = batches.find((b) => b.id === selectedBatchId);
   const selectedSchool = schools.find((s) => s.id === selectedSchoolId);
   const selectedDepartment = departments.find((d) => d.id === selectedDepartmentId);
-  const selectedClass = classes.find((c) => c.id === selectedClassId);
+  const requestedSchoolId = searchParams.get('schoolId');
+  const requestedDepartmentId = searchParams.get('departmentId');
 
-  // Reset the drill-down whenever the navbar batch selector changes.
+  const classGroups = useMemo(() => {
+    const groups = new Map<string, { key: string; label: string; order: number; year: number; items: typeof classes }>();
+    for (const classItem of classes) {
+      const level = classItem.degreeLevel || 'UG';
+      const year = classItem.yearOfStudy || 99;
+      const key = `${level}-${year}`;
+      if (!groups.has(key)) {
+        groups.set(key, {
+          key,
+          label: `${level} · ${year === 99 ? 'Year not set' : `Year ${year}`}`,
+          order: level === 'UG' ? 0 : level === 'PG' ? 1 : 2,
+          year,
+          items: [],
+        });
+      }
+      groups.get(key)!.items.push(classItem);
+    }
+    return [...groups.values()]
+      .sort((a, b) => a.order - b.order || a.year - b.year)
+      .map((group) => ({
+        key: group.key,
+        label: group.label,
+        items: group.items,
+        description: `${group.items.length} class${group.items.length === 1 ? '' : 'es'} · ${group.items.reduce((total, classItem) => total + (classItem.studentCount || 0), 0)} students`,
+      }));
+  }, [classes]);
+
+  // The URL is the source of truth for restored drill-down state. Loading each
+  // ancestor in sequence prevents an earlier request from overwriting the class
+  // level after a user returns from a class workspace.
   useEffect(() => {
-    setLevel('schools');
-    setSelectedSchoolId(null);
-    setSelectedDepartmentId(null);
-    setSelectedClassId(null);
-    if (selectedBatchId) fetchSchools(selectedBatchId);
-  }, [selectedBatchId, fetchSchools]);
+    let cancelled = false;
+    const restoreHierarchy = async () => {
+      if (selectedBatchId) await fetchSchools(selectedBatchId);
+      if (cancelled) return;
+      if (!selectedBatchId || !requestedSchoolId) {
+        setSelectedSchoolId(null);
+        setSelectedDepartmentId(null);
+        setLevel('schools');
+        return;
+      }
+
+      await fetchDepartments(requestedSchoolId);
+      if (cancelled) return;
+      setSelectedSchoolId(requestedSchoolId);
+      if (!requestedDepartmentId) {
+        setSelectedDepartmentId(null);
+        setLevel('departments');
+        return;
+      }
+
+      await fetchClasses(requestedDepartmentId);
+      if (cancelled) return;
+      setSelectedDepartmentId(requestedDepartmentId);
+      setLevel('classes');
+    };
+    restoreHierarchy();
+    return () => { cancelled = true; };
+  }, [fetchClasses, fetchDepartments, fetchSchools, requestedDepartmentId, requestedSchoolId, selectedBatchId]);
 
   // Jumps to any level in the trail, clearing everything deeper than it —
   // used by both the breadcrumb links and the innermost "Back" button, so
@@ -47,31 +100,32 @@ export default function AdminStudents() {
     if (target === 'schools') {
       setSelectedSchoolId(null);
       setSelectedDepartmentId(null);
-      setSelectedClassId(null);
     } else if (target === 'departments') {
       setSelectedDepartmentId(null);
-      setSelectedClassId(null);
     } else if (target === 'classes') {
-      setSelectedClassId(null);
     }
     setLevel(target);
+    if (target === 'schools') router.push('/admin/students');
+    else if (target === 'departments' && selectedSchoolId) router.push(`/admin/students?schoolId=${selectedSchoolId}`);
+    else if (target === 'classes' && selectedSchoolId && selectedDepartmentId) router.push(`/admin/students?schoolId=${selectedSchoolId}&departmentId=${selectedDepartmentId}`);
   };
 
   const goToSchool = (id: string) => {
     setSelectedSchoolId(id);
     setLevel('departments');
     fetchDepartments(id);
+    router.push(`/admin/students?schoolId=${id}`);
   };
 
   const goToDepartment = (id: string) => {
     setSelectedDepartmentId(id);
     setLevel('classes');
     fetchClasses(id);
+    router.push(`/admin/students?schoolId=${selectedSchoolId}&departmentId=${id}`);
   };
 
   const goToClass = (id: string) => {
-    setSelectedClassId(id);
-    setLevel('students');
+    router.push(`/admin/students/${id}`);
   };
 
   const breadcrumbs = [
@@ -81,10 +135,9 @@ export default function AdminStudents() {
     ...(level !== 'schools' && selectedSchool
       ? [{ label: selectedSchool.name, ...(level !== 'departments' ? { onClick: () => goToLevel('departments') } : {}) }]
       : []),
-    ...(['classes', 'students'].includes(level) && selectedDepartment
+    ...(level === 'classes' && selectedDepartment
       ? [{ label: selectedDepartment.name, ...(level !== 'classes' ? { onClick: () => goToLevel('classes') } : {}) }]
       : []),
-    ...(level === 'students' && selectedClass ? [{ label: selectedClass.name }] : []),
   ];
 
   if (!selectedBatchId) {
@@ -96,18 +149,6 @@ export default function AdminStudents() {
           description="Create a batch first, then select it from the dropdown in the navbar to manage its schools, departments, classes, and students."
         />
       </div>
-    );
-  }
-
-  if (level === 'students' && selectedClassId) {
-    return (
-      <StudentsView
-        role="admin"
-        classId={selectedClassId}
-        className={selectedClass?.name}
-        breadcrumbs={breadcrumbs}
-        onBack={() => goToLevel('classes')}
-      />
     );
   }
 
@@ -175,11 +216,14 @@ export default function AdminStudents() {
         <HierarchyGrid
           itemLabel="Class"
           items={classes}
+          groups={classGroups}
           isLoading={isLoading}
           emptyDescription="Create a class under this department to add students."
+          requireYearOfStudy
+          requireDegreeLevel
           onSelect={goToClass}
-          onAdd={(name) => addClass(name, selectedDepartmentId)}
-          onEdit={updateClass}
+          onAdd={(name, yearOfStudy, degreeLevel) => addClass(name, selectedDepartmentId, yearOfStudy!, degreeLevel || 'UG')}
+          onEdit={(id, name, yearOfStudy, degreeLevel) => updateClass(id, name, yearOfStudy!, degreeLevel || 'UG')}
           onDelete={deleteClass}
         />
       )}

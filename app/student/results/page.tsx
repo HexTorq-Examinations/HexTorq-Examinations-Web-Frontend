@@ -1,22 +1,15 @@
 'use client';
 
+import { useDeferredValue, useEffect, useState } from 'react';
+import type { TableColumnsType } from 'antd';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Trophy, TrendingUp, BarChart2, FileText, Download, Eye, Star } from 'lucide-react';
+import { Trophy, TrendingUp, BarChart2, FileText, Download, Star } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
-import { useEffect } from 'react';
+import { EnterpriseTable } from '@/components/common/EnterpriseTable';
 import { api } from '@/lib/api';
-
 import { useExamStore } from '@/store/examStore';
 
 const gradeColor: Record<string, string> = {
@@ -27,52 +20,82 @@ const gradeColor: Record<string, string> = {
   'C': 'bg-amber-100 text-amber-700 border-amber-200',
   'F': 'bg-red-100 text-red-700 border-red-200',
 };
-const GRADE_ORDER = ['A+', 'A', 'B+', 'B', 'C', 'F'];
 
 const gradeFromPct = (pct: number) => (pct > 90 ? 'A+' : pct > 80 ? 'A' : pct > 70 ? 'B+' : pct > 60 ? 'B' : 'C');
 
+interface StudentResultRow {
+  key: string;
+  examId: string;
+  exam: string;
+  subject: string;
+  date: string;
+  score: number | null;
+  total: number;
+  grade: string | null;
+  status: 'Published' | 'Pending Evaluation';
+}
+
 export default function StudentResults() {
-  const { examHistory, fetchExamHistory } = useExamStore();
+  const {
+    examHistoryPage,
+    examHistoryMeta,
+    examHistorySummary,
+    isExamHistoryLoading,
+    fetchExamHistoryPage,
+  } = useExamStore();
+
+  const [searchTerm, setSearchTerm] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [sortBy, setSortBy] = useState('date');
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
+  const deferredSearch = useDeferredValue(searchTerm);
 
   useEffect(() => {
-    fetchExamHistory();
-  }, [fetchExamHistory]);
+    fetchExamHistoryPage({
+      page,
+      pageSize,
+      search: deferredSearch || undefined,
+      status: statusFilter === 'all' ? undefined : statusFilter,
+      excludeTests: true,
+      sortBy,
+      order: sortOrder,
+    });
+  }, [deferredSearch, fetchExamHistoryPage, page, pageSize, sortBy, sortOrder, statusFilter]);
 
   // Scores/grades are only computed for exams the Admin has actually published a
-  // Result for (h.resultStatus, from the server) — score is null otherwise, and we
+  // Result for (resultStatus, from the server) — score is null otherwise, and we
   // never guess or reveal a percentage from it.
-  const results = (examHistory || []).filter(h => !h.isTestExam).map((h, i) => {
-    const isPublished = h.resultStatus === 'Published' && h.score !== null;
-    const scorePct = isPublished && h.totalMarks ? (h.score! / h.totalMarks) * 100 : null;
+  const results: StudentResultRow[] = examHistoryPage.map((history) => {
+    const isPublished = history.resultStatus === 'Published' && history.score !== null;
+    const scorePct = isPublished && history.totalMarks ? (history.score! / history.totalMarks) * 100 : null;
 
     return {
-      id: i,
-      examId: h.examId,
-      exam: h.examTitle || 'Unknown Exam',
-      subject: h.examSubject || 'Unknown',
-      date: new Date(h.date).toLocaleDateString(),
-      score: isPublished ? h.score! : null,
-      total: h.totalMarks || 0,
+      key: `${history.examId}-${history.date}`,
+      examId: history.examId,
+      exam: history.examTitle || 'Unknown Exam',
+      subject: history.examSubject || 'Unknown',
+      date: new Date(history.date).toLocaleDateString(),
+      score: isPublished ? history.score! : null,
+      total: history.totalMarks || 0,
       grade: scorePct !== null ? gradeFromPct(scorePct) : null,
-      status: isPublished ? 'Published' as const : 'Pending Evaluation' as const,
+      status: isPublished ? 'Published' : 'Pending Evaluation',
     };
   });
 
-  const published = results.filter(r => r.status === 'Published');
-  const totalObtained = published.reduce((s, r) => s + (r.score || 0), 0);
-  const totalPossible = published.reduce((s, r) => s + r.total, 0);
-  const overallPct = totalPossible > 0 ? Math.round((totalObtained / totalPossible) * 100) : 0;
-  const bestGrade = published.reduce<string | null>((best, r) => {
-    if (!r.grade) return best;
-    if (!best) return r.grade;
-    return GRADE_ORDER.indexOf(r.grade) < GRADE_ORDER.indexOf(best) ? r.grade : best;
-  }, null) || '—';
+  const overallPct = examHistorySummary.totalPossible > 0
+    ? Math.round((examHistorySummary.totalObtained / examHistorySummary.totalPossible) * 100)
+    : 0;
+  const bestGrade = examHistorySummary.bestScorePercent !== null
+    ? gradeFromPct(examHistorySummary.bestScorePercent)
+    : '—';
 
   const metrics = [
-    { title: 'Exams Completed', value: results.length.toString(), icon: FileText, color: 'text-blue-600', bg: 'bg-blue-100' },
+    { title: 'Exams Completed', value: examHistorySummary.totalCompleted.toString(), icon: FileText, color: 'text-blue-600', bg: 'bg-blue-100' },
     { title: 'Overall Score', value: `${overallPct}%`, icon: TrendingUp, color: 'text-emerald-600', bg: 'bg-emerald-100' },
     { title: 'Best Grade', value: bestGrade, icon: Trophy, color: 'text-amber-600', bg: 'bg-amber-100' },
-    { title: 'Pending Results', value: results.filter(r => r.status !== 'Published').length.toString(), icon: BarChart2, color: 'text-purple-600', bg: 'bg-purple-100' },
+    { title: 'Pending Results', value: examHistorySummary.pendingCount.toString(), icon: BarChart2, color: 'text-purple-600', bg: 'bg-purple-100' },
   ];
 
   const handleDownload = async (examId: string, exam: string) => {
@@ -82,6 +105,60 @@ export default function StudentResults() {
     anchor.href = href; anchor.download = `${exam}-scorecard.pdf`; anchor.click();
     URL.revokeObjectURL(href);
   };
+
+  const columns: TableColumnsType<StudentResultRow> = [
+    { title: 'Exam', dataIndex: 'exam', key: 'examTitle', sorter: true, width: 260, render: (value) => <span className="font-semibold">{value}</span> },
+    { title: 'Subject', dataIndex: 'subject', key: 'examSubject', sorter: true, width: 170 },
+    { title: 'Date', dataIndex: 'date', key: 'date', sorter: true, width: 140 },
+    {
+      title: 'Score',
+      dataIndex: 'score',
+      key: 'score',
+      sorter: true,
+      width: 170,
+      render: (_, result) => result.status === 'Published' ? (
+        <div className="min-w-[90px] space-y-1">
+          <span className="font-semibold">{result.score}/{result.total}</span>
+          <Progress value={result.total > 0 ? (result.score! / result.total) * 100 : 0} className="h-1.5" />
+        </div>
+      ) : (
+        <span className="text-xs text-slate-400">Awaiting publication</span>
+      ),
+    },
+    {
+      title: 'Grade',
+      dataIndex: 'grade',
+      key: 'grade',
+      width: 100,
+      render: (grade: string | null) => grade ? <Badge variant="outline" className={gradeColor[grade] || ''}>{grade}</Badge> : <span className="text-xs text-slate-400">—</span>,
+    },
+    {
+      title: 'Status',
+      dataIndex: 'status',
+      key: 'status',
+      sorter: true,
+      width: 170,
+      render: (status: StudentResultRow['status']) => (
+        <Badge variant="outline" className={status === 'Published' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-amber-200 bg-amber-50 text-amber-700'}>
+          {status}
+        </Badge>
+      ),
+    },
+    {
+      title: 'Actions',
+      key: 'actions',
+      width: 120,
+      fixed: 'right',
+      align: 'right',
+      render: (_, result) => result.status === 'Published' ? (
+        <Button variant="ghost" size="sm" onClick={() => handleDownload(result.examId, result.exam)} className="text-blue-600 hover:bg-blue-50 hover:text-blue-700">
+          <Download className="mr-1 h-4 w-4" /> PDF
+        </Button>
+      ) : (
+        <span className="px-3 text-xs text-slate-400">Pending</span>
+      ),
+    },
+  ];
 
   return (
     <div className="space-y-6 pb-10">
@@ -118,59 +195,44 @@ export default function StudentResults() {
               <CardTitle className="text-lg font-bold">Examination Results</CardTitle>
             </CardHeader>
             <CardContent className="p-0">
-              <Table>
-                <TableHeader className="bg-slate-50 dark:bg-slate-900/50">
-                  <TableRow>
-                    <TableHead>Exam</TableHead>
-                    <TableHead>Subject</TableHead>
-                    <TableHead>Date</TableHead>
-                    <TableHead>Score</TableHead>
-                    <TableHead>Grade</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {results.map((r) => (
-                    <TableRow key={r.id} className="hover:bg-slate-50 dark:hover:bg-slate-900/50">
-                      <TableCell className="font-semibold text-slate-900 dark:text-slate-100">{r.exam}</TableCell>
-                      <TableCell className="text-slate-600 dark:text-slate-400">{r.subject}</TableCell>
-                      <TableCell className="text-slate-500 text-sm">{r.date}</TableCell>
-                      <TableCell>
-                        {r.status === 'Published' ? (
-                          <div className="space-y-1 min-w-[80px]">
-                            <span className="font-semibold text-slate-900 dark:text-slate-100">{r.score}/{r.total}</span>
-                            <Progress value={(r.score! / r.total) * 100} className="h-1.5" />
-                          </div>
-                        ) : (
-                          <span className="text-xs text-slate-400">Awaiting publication</span>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        {r.status === 'Published' && r.grade ? (
-                          <Badge variant="outline" className={gradeColor[r.grade] || ''}>{r.grade}</Badge>
-                        ) : (
-                          <span className="text-xs text-slate-400">—</span>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant="outline" className={r.status === 'Published' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200'}>
-                          {r.status}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        {r.status === 'Published' ? (
-                          <Button variant="ghost" size="sm" onClick={() => handleDownload(r.examId, r.exam)} className="text-blue-600 hover:text-blue-700 hover:bg-blue-50">
-                            <Download className="h-4 w-4 mr-1" /> PDF
-                          </Button>
-                        ) : (
-                          <span className="text-xs text-slate-400 px-3">Pending</span>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+              <EnterpriseTable
+                columns={columns}
+                dataSource={results}
+                rowKey={(result) => result.key}
+                loading={isExamHistoryLoading}
+                searchValue={searchTerm}
+                onSearchChange={(value) => { setSearchTerm(value); setPage(1); }}
+                searchPlaceholder="Search results by exam or subject..."
+                filters={(
+                  <select
+                    aria-label="Filter results by status"
+                    className="h-9 rounded-md border border-slate-200 bg-background px-3 text-sm dark:border-slate-700"
+                    value={statusFilter}
+                    onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }}
+                  >
+                    <option value="all">All statuses</option>
+                    <option value="Published">Published</option>
+                    <option value="Pending Evaluation">Pending Evaluation</option>
+                  </select>
+                )}
+                emptyText="No results match the current filters."
+                pagination={{
+                  current: page,
+                  pageSize,
+                  total: examHistoryMeta.total,
+                  onChange: (next, size) => { setPage(next); setPageSize(size); },
+                  onShowSizeChange: (_, size) => { setPage(1); setPageSize(size); },
+                }}
+                onChange={(_, __, sorter) => {
+                  const active = Array.isArray(sorter) ? sorter[0] : sorter;
+                  const field = active?.columnKey ?? active?.field;
+                  if (field) {
+                    setSortBy(String(field));
+                    setSortOrder(active.order === 'ascend' ? 'asc' : 'desc');
+                    setPage(1);
+                  }
+                }}
+              />
             </CardContent>
           </Card>
         </div>
@@ -194,11 +256,11 @@ export default function StudentResults() {
               <div className="grid grid-cols-2 gap-4 pt-2">
                 <div className="text-center p-3 bg-slate-50 dark:bg-slate-900 rounded-xl">
                   <p className="text-xs text-slate-500 mb-1">Published</p>
-                  <p className="font-bold text-slate-900 dark:text-slate-100">{published.length}</p>
+                  <p className="font-bold text-slate-900 dark:text-slate-100">{examHistorySummary.publishedCount}</p>
                 </div>
                 <div className="text-center p-3 bg-slate-50 dark:bg-slate-900 rounded-xl">
                   <p className="text-xs text-slate-500 mb-1">Pending</p>
-                  <p className="font-bold text-amber-600">{results.length - published.length}</p>
+                  <p className="font-bold text-amber-600">{examHistorySummary.pendingCount}</p>
                 </div>
               </div>
             </CardContent>
@@ -210,16 +272,16 @@ export default function StudentResults() {
               <CardTitle className="text-base font-bold">Subject Breakdown</CardTitle>
             </CardHeader>
             <CardContent className="p-4 space-y-4">
-              {published.length === 0 ? (
+              {examHistorySummary.subjects.length === 0 ? (
                 <p className="text-sm text-slate-400">No published results yet.</p>
               ) : (
-                published.map((r) => (
-                  <div key={r.id}>
+                examHistorySummary.subjects.map((subject) => (
+                  <div key={subject.subject}>
                     <div className="flex justify-between text-sm mb-1">
-                      <span className="font-medium text-slate-700 dark:text-slate-300 truncate">{r.subject}</span>
-                      <span className="font-semibold text-slate-900 dark:text-slate-100">{Math.round((r.score! / r.total) * 100)}%</span>
+                      <span className="font-medium text-slate-700 dark:text-slate-300 truncate">{subject.subject}</span>
+                      <span className="font-semibold text-slate-900 dark:text-slate-100">{subject.percent}%</span>
                     </div>
-                    <Progress value={(r.score! / r.total) * 100} className="h-2" />
+                    <Progress value={subject.percent} className="h-2" />
                   </div>
                 ))
               )}
