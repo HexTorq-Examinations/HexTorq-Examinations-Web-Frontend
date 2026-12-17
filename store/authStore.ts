@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { createJSONStorage, persist } from 'zustand/middleware';
 import { User, LoginCredentials } from '@/types/auth';
 import { authService } from '@/services/api/auth.service';
 
@@ -39,6 +39,7 @@ export const useAuthStore = create<AuthState>()(
           // new identity; attempts are restored only from the backend.
           const { useExamStore, clearExamBrowserState } = await import('@/store/examStore');
           clearExamBrowserState();
+          if (typeof window !== 'undefined') window.localStorage.removeItem('auth-storage');
           useExamStore.getState().clearSession();
           set({
             user,
@@ -62,6 +63,7 @@ export const useAuthStore = create<AuthState>()(
         } finally {
           const { useExamStore, clearExamBrowserState } = await import('@/store/examStore');
           clearExamBrowserState();
+          if (typeof window !== 'undefined') window.localStorage.removeItem('auth-storage');
           useExamStore.getState().clearSession();
           set({
             user: null,
@@ -77,6 +79,10 @@ export const useAuthStore = create<AuthState>()(
     }),
     {
       name: 'auth-storage',
+      // Lab computers must not retain a signed-in student after the browser is
+      // closed. sessionStorage survives a normal page reload during an exam
+      // but is cleared when that browser session ends.
+      storage: createJSONStorage(() => sessionStorage),
       // Only persist token and user info
       partialize: (state) => ({
         token: state.token,
