@@ -22,10 +22,11 @@ let refreshPromise: Promise<string> | null = null;
 
 const persistRefreshedSession = async (token: string, user: User) => {
   if (typeof window === 'undefined') return;
-  const raw = localStorage.getItem('auth-storage');
+  const raw = sessionStorage.getItem('auth-storage');
   const parsed = raw ? JSON.parse(raw) : { state: {}, version: 0 };
   parsed.state = { ...parsed.state, token, user, isAuthenticated: true };
-  localStorage.setItem('auth-storage', JSON.stringify(parsed));
+  sessionStorage.setItem('auth-storage', JSON.stringify(parsed));
+  localStorage.removeItem('auth-storage');
   const { useAuthStore } = await import('@/store/authStore');
   useAuthStore.setState({ token, user, isAuthenticated: true });
 };
@@ -33,7 +34,7 @@ const persistRefreshedSession = async (token: string, user: User) => {
 api.interceptors.request.use((config) => {
   if (!config.silent) useLoadingStore.getState().increment();
   if (typeof window !== 'undefined') {
-    const raw = localStorage.getItem('auth-storage');
+    const raw = sessionStorage.getItem('auth-storage');
     if (raw) {
       try {
         const parsed = JSON.parse(raw);
@@ -85,6 +86,7 @@ api.interceptors.response.use(
       } catch {
         const { useAuthStore } = await import('@/store/authStore');
         useAuthStore.setState({ user: null, token: null, isAuthenticated: false });
+        sessionStorage.removeItem('auth-storage');
         localStorage.removeItem('auth-storage');
       }
     }

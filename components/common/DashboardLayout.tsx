@@ -84,7 +84,7 @@ export function DashboardLayout({ children, sidebarItems, title }: DashboardLayo
   const notificationsHref = user?.role === 'STUDENT' ? '/student/notifications' : `${rolePrefix}/messages`;
 
   // Client-side auth guard — redirect to login if not authenticated. Must wait
-  // for the auth store's localStorage rehydration (async), not just paint —
+  // for the auth store's session-storage rehydration (async), not just paint —
   // otherwise a legitimately-logged-in user briefly looks unauthenticated on
   // a fresh load and gets bounced / hits false "no permission" errors.
   useEffect(() => {
