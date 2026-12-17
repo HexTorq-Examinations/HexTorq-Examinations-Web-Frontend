@@ -22,7 +22,7 @@ interface AuthState {
 
 export const useAuthStore = create<AuthState>()(
   persist(
-    (set, get) => ({
+    (set) => ({
       user: null,
       token: null,
       isAuthenticated: false,
@@ -34,17 +34,21 @@ export const useAuthStore = create<AuthState>()(
         set({ isLoading: true, error: null });
         try {
           const { user, token } = await authService.login(credentials);
+          // Shared lab machines may have been used by another student. Discard
+          // all in-memory and legacy persisted exam data before accepting this
+          // new identity; attempts are restored only from the backend.
+          const { useExamStore, clearExamBrowserState } = await import('@/store/examStore');
+          clearExamBrowserState();
+          useExamStore.getState().clearSession();
           set({
             user,
             token,
             isAuthenticated: true,
             isLoading: false,
           });
-          const { useExamStore } = await import('@/store/examStore');
-          useExamStore.getState().flushPending().catch(() => {});
-        } catch (error: any) {
+        } catch (error: unknown) {
           set({
-            error: error.message || 'Login failed',
+            error: error instanceof Error ? error.message : 'Login failed',
             isLoading: false,
           });
           throw error;
@@ -56,6 +60,9 @@ export const useAuthStore = create<AuthState>()(
         try {
           await authService.logout();
         } finally {
+          const { useExamStore, clearExamBrowserState } = await import('@/store/examStore');
+          clearExamBrowserState();
+          useExamStore.getState().clearSession();
           set({
             user: null,
             token: null,

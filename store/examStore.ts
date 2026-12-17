@@ -1,5 +1,4 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
 import { api } from '@/lib/api';
 import { ExamMapping } from '@/types/admin';
 import { acknowledge, classifySyncFailure, enqueueUnique, serverRemainingSeconds } from '@/lib/examSync';
@@ -69,6 +68,14 @@ const scheduleRetry = () => {
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : 'Synchronization failed';
 const authExpiredMessage = 'Your session expired before the saved exam progress could sync. Sign in again on this device to resume synchronization.';
 
+// Exam attempts must never survive in a shared computer's browser storage.
+// The backend owns the canonical attempt, answers, violations, and deadline;
+// a reloaded session is restored from the server rather than another student's
+// local browser state.
+export const clearExamBrowserState = () => {
+  if (typeof window !== 'undefined') window.localStorage.removeItem('secure-exam-storage');
+};
+
 interface ExamState {
   examId: string | null;
   status: ExamStatus;
@@ -113,7 +120,6 @@ interface ExamState {
 }
 
 export const useExamStore = create<ExamState>()(
-  persist(
     (set, get) => ({
       examId: null,
       status: 'NOT_STARTED',
@@ -249,7 +255,9 @@ export const useExamStore = create<ExamState>()(
 
         const remaining = serverRemainingSeconds(expiresAt, serverTimeOffsetMs);
         set({ timeRemaining: remaining });
-        if (remaining === 0) get().endExam('COMPLETED');
+        // The server/deadline worker decides completion. A shared or wrongly
+        // configured client must never submit an attempt on its own.
+        if (remaining === 0) get().refreshAttemptStatus().catch(() => {});
       },
 
       // Violations are decided locally (so a lost connection can't let a student dodge
@@ -409,8 +417,9 @@ export const useExamStore = create<ExamState>()(
         set({ myMappings: data });
       },
 
-      clearSession: () => {
-        resetRetry();
+        clearSession: () => {
+          resetRetry();
+          clearExamBrowserState();
         set({
           status: 'NOT_STARTED',
           examId: null,
@@ -431,28 +440,5 @@ export const useExamStore = create<ExamState>()(
           lastSyncError: null,
         });
       }
-    }),
-    {
-      name: 'secure-exam-storage',
-      partialize: (state) => ({
-        examId: state.examId,
-        status: state.status,
-        startTime: state.startTime,
-        expiresAt: state.expiresAt,
-        serverTimeOffsetMs: state.serverTimeOffsetMs,
-        endTime: state.endTime,
-        timeRemaining: state.timeRemaining,
-        isPaused: state.isPaused,
-        violations: state.violations,
-        answers: state.answers,
-        unsyncedQuestionIds: state.unsyncedQuestionIds,
-        unsyncedViolationIds: state.unsyncedViolationIds,
-        pendingSubmitStatus: state.pendingSubmitStatus,
-        submissionReceipt: state.submissionReceipt,
-        maxViolations: state.maxViolations,
-        calculatorEnabled: state.calculatorEnabled,
-        lastSyncError: state.lastSyncError,
-      }),
-    }
-  )
+    })
 );
