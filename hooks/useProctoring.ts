@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useCallback } from 'react';
+import { useEffect, useCallback, useRef } from 'react';
 import { useExamStore } from '@/store/examStore';
 import { toast } from 'sonner';
 
@@ -11,14 +11,25 @@ interface ProctoringOptions {
 
 export const useProctoring = ({ strictFullscreen = true, disableClipboard = true }: ProctoringOptions = {}) => {
   const { status, recordViolation, violations, maxViolations, setIsPaused } = useExamStore();
+  // One user action (for example Alt+Tab while in fullscreen) can emit several
+  // browser events: visibilitychange, blur, and fullscreenchange. Count that
+  // action once, rather than terminating a student for duplicate browser events.
+  const lastFocusViolationAt = useRef(0);
+
+  const recordFocusViolation = useCallback((type: 'TAB_SWITCH' | 'BLUR' | 'FULLSCREEN_EXIT', message: string, toastMessage: string, isError = false) => {
+    const now = Date.now();
+    if (now - lastFocusViolationAt.current < 750) return;
+    lastFocusViolationAt.current = now;
+    recordViolation(type, message);
+    setIsPaused(true);
+    (isError ? toast.error : toast.warning)(toastMessage, { duration: 5000 });
+  }, [recordViolation, setIsPaused]);
 
   const handleVisibilityChange = useCallback(() => {
     if (document.visibilityState === 'hidden') {
-      recordViolation('TAB_SWITCH', 'Candidate switched tabs or minimized the browser.');
-      setIsPaused(true);
-      toast.warning('Warning: You left the exam window.', { duration: 5000 });
+      recordFocusViolation('TAB_SWITCH', 'Candidate switched tabs or minimized the browser.', 'Warning: You left the exam window.');
     }
-  }, [recordViolation, setIsPaused]);
+  }, [recordFocusViolation]);
 
   // A tab switch/minimize fires both `visibilitychange` (hidden) and `blur` for the
   // same action — recording both would double-count one violation as two. Only treat
@@ -27,19 +38,15 @@ export const useProctoring = ({ strictFullscreen = true, disableClipboard = true
   // already covers the hidden case.
   const handleBlur = useCallback(() => {
     if (document.visibilityState === 'hidden') return;
-    recordViolation('BLUR', 'Exam window lost focus.');
-    setIsPaused(true);
-    toast.warning('Warning: Exam window lost focus.', { duration: 5000 });
-  }, [recordViolation, setIsPaused]);
+    recordFocusViolation('BLUR', 'Exam window lost focus.', 'Warning: Exam window lost focus.');
+  }, [recordFocusViolation]);
 
   const handleFullscreenChange = useCallback(() => {
     if (!strictFullscreen) return;
     if (!document.fullscreenElement) {
-      recordViolation('FULLSCREEN_EXIT', 'Candidate exited fullscreen mode.');
-      setIsPaused(true);
-      toast.error('Warning: You exited fullscreen mode. Please return immediately.');
+      recordFocusViolation('FULLSCREEN_EXIT', 'Candidate exited fullscreen mode.', 'Warning: You exited fullscreen mode. Please return immediately.', true);
     }
-  }, [strictFullscreen, recordViolation, setIsPaused]);
+  }, [strictFullscreen, recordFocusViolation]);
 
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
     if (!disableClipboard) return;
@@ -87,7 +94,7 @@ export const useProctoring = ({ strictFullscreen = true, disableClipboard = true
     e.preventDefault();
   }, [disableClipboard]);
 
-  const handlePopState = useCallback((e: PopStateEvent) => {
+  const handlePopState = useCallback(() => {
     window.history.pushState(null, '', window.location.href);
   }, []);
 
