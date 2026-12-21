@@ -459,7 +459,10 @@ export function LiveMonitorView({ role }: { role: 'admin' | 'super-admin' }) {
         const violationDifference = Number(b.violationsCount > 0) - Number(a.violationsCount > 0);
         return violationDifference || new Date(a.expiresAt || 0).getTime() - new Date(b.expiresAt || 0).getTime();
       }),
-    finished: selectedMapping.students.filter((student) => student.status === 'COMPLETED' && student.violationsCount === 0),
+    // A completed student with violations belongs in both the alert group and
+    // the completed group. The finished seat count must match the mapping's
+    // completed total rather than silently excluding flagged submissions.
+    finished: selectedMapping.students.filter((student) => student.status === 'COMPLETED'),
     notStarted: selectedMapping.students.filter((student) => ['NOT_STARTED', 'RESET'].includes(student.status)),
   } : null;
 
