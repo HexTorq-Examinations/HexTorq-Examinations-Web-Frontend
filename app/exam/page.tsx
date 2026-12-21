@@ -45,13 +45,12 @@ function SecureExamInterface() {
     unsyncedViolationIds, pendingSubmitStatus, submissionReceipt, calculatorEnabled, lastSyncError, flushPending, hydrateActiveAttempt,
   } = useExamStore();
   const [runtimeControls, setRuntimeControls] = useState<RuntimeControls>({ strictFullscreen: true, disableClipboard: true });
-  const { violationsCount, maxViolations, hasExceededViolations, isTerminated } = useProctoring(runtimeControls);
+  const { violationsCount, maxViolations } = useProctoring(runtimeControls);
   const pendingSyncCount = unsyncedQuestionIds.length + unsyncedViolationIds.length + (pendingSubmitStatus ? 1 : 0);
   const latestViolation = violations[violations.length - 1];
   const fullscreenViolation = latestViolation?.type === 'TAB_SWITCH' || latestViolation?.type === 'BLUR' || latestViolation?.type === 'FULLSCREEN_EXIT';
 
   const [currentQuestionIdx, setCurrentQuestionIdx] = useState(0);
-  const [lastViolationCount, setLastViolationCount] = useState(0);
   const [questions, setQuestions] = useState<ExamQuestion[]>([]);
   const [isLoadingExam, setIsLoadingExam] = useState(true);
   const [examLoadError, setExamLoadError] = useState<string | null>(null);
@@ -62,8 +61,8 @@ function SecureExamInterface() {
   const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
   const [showPendingWarning, setShowPendingWarning] = useState(false);
   const [codingEvaluation, setCodingEvaluation] = useState<{ status: string; totalQuestions: number; evaluatedQuestions: number } | null>(null);
-  // A resumed attempt (page reload, or reopened after an admin extended the
-  // window) must go through the same explicit fullscreen gesture as a fresh
+  // A resumed attempt (page reload or recovery after an administrator action)
+  // must go through the same explicit fullscreen gesture as a fresh
   // start — the browser silently refuses requestFullscreen() outside a click,
   // so this can't just happen automatically inside the load effect below.
   const [pendingResume, setPendingResume] = useState<{ examId: string; snapshot: Parameters<typeof hydrateActiveAttempt>[1] } | null>(null);
@@ -189,17 +188,6 @@ function SecureExamInterface() {
       window.removeEventListener('focus', catchUp);
     };
   }, [status, tickTimer, refreshAttemptStatus]);
-
-  // Monitor violations for termination
-  useEffect(() => {
-    if (violationsCount > lastViolationCount) {
-      setLastViolationCount(violationsCount);
-      if (hasExceededViolations || isTerminated) {
-        // Auto submit logic
-        endExam('TERMINATED');
-      }
-    }
-  }, [violationsCount, lastViolationCount, hasExceededViolations, isTerminated, endExam]);
 
   // After submission, poll for background code-evaluation progress if this
   // exam has Coding questions — final scoring for those completes async.

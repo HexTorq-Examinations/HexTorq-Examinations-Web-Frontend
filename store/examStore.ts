@@ -273,6 +273,8 @@ export const useExamStore = create<ExamState>()(
         if (!data.hasActiveAttempt && (data.status === 'COMPLETED' || data.status === 'TERMINATED')) {
           set({
             status: data.status,
+            violations: ((data.violations || []) as Violation[]).map(normalizeViolation),
+            maxViolations: data.maxViolations || get().maxViolations,
             timeRemaining: 0,
             endTime: Date.now() + serverTimeOffsetMs,
             pendingSubmitStatus: null,
@@ -287,11 +289,24 @@ export const useExamStore = create<ExamState>()(
 
         if (data.hasActiveAttempt && data.expiresAt) {
           const expiresAt = new Date(data.expiresAt).getTime();
-          set({
+          const serverViolations = ((data.violations || []) as Violation[]).map(normalizeViolation);
+          const serverViolationIds = new Set(serverViolations.map((violation) => violation.clientViolationId));
+          set((state) => ({
+            // Preserve only local events that are still awaiting delivery. All
+            // acknowledged events come from the server, allowing admin removal
+            // of a false-positive violation to appear in the student UI.
+            violations: [
+              ...serverViolations,
+              ...state.violations.filter((violation) => (
+                state.unsyncedViolationIds.includes(violation.clientViolationId)
+                && !serverViolationIds.has(violation.clientViolationId)
+              )),
+            ],
+            maxViolations: data.maxViolations || state.maxViolations,
             expiresAt,
             serverTimeOffsetMs,
             timeRemaining: synchronizeDeadlineClock(expiresAt, data.serverNow),
-          });
+          }));
         }
       },
 
@@ -327,7 +342,7 @@ export const useExamStore = create<ExamState>()(
       // Violations are decided locally (so a lost connection can't let a student dodge
       // the warning/termination policy by being offline) and synced in the background.
       recordViolation: (type: Violation['type'], description: string) => {
-        const { status, violations, maxViolations } = get();
+        const { status, violations } = get();
         if (status !== 'IN_PROGRESS') return;
 
         const violation: Violation = {
@@ -338,12 +353,9 @@ export const useExamStore = create<ExamState>()(
           description,
         };
         const updatedViolations = [...violations, violation];
-        const shouldTerminate = updatedViolations.length >= maxViolations;
-
         set((state) => ({
           violations: updatedViolations,
           unsyncedViolationIds: enqueueUnique(state.unsyncedViolationIds, violation.clientViolationId),
-          ...(shouldTerminate ? { status: 'TERMINATED', endTime: Date.now(), pendingSubmitStatus: 'TERMINATED' } : {}),
         }));
 
         get().flushPending();
@@ -417,6 +429,7 @@ export const useExamStore = create<ExamState>()(
                 clientViolationId,
               }, { silent: true });
               set((state) => ({
+                violations: ((data.violations || state.violations) as Violation[]).map(normalizeViolation),
                 unsyncedViolationIds: acknowledge(state.unsyncedViolationIds, clientViolationId),
                 ...(data.status === 'TERMINATED' ? { status: 'TERMINATED' as ExamStatus } : {}),
               }));
