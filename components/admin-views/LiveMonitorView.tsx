@@ -106,14 +106,33 @@ interface LiveMonitorUpdateMessage {
   logins?: LoginPayload;
 }
 
-const statusStyle: Record<LiveStudent['status'], string> = {
-  NOT_STARTED: 'border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200',
-  IN_PROGRESS: 'border-blue-300 bg-blue-50 text-blue-900 ring-1 ring-blue-200 dark:border-blue-700 dark:bg-blue-950/40 dark:text-blue-100 dark:ring-blue-800',
-  COMPLETED: 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-100',
-  TERMINATED: 'border-red-300 bg-red-50 text-red-900 dark:border-red-700 dark:bg-red-950/40 dark:text-red-100',
-  FINALIZING: 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100',
-  RESET: 'border-slate-300 bg-slate-100 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200',
-};
+// Ten colour bands: answer progress runs danger → safe, while remaining time
+// uses the same scale in reverse (safe → danger as time runs out).
+const progressCardTones = [
+  'border-red-300 bg-red-50 text-red-950 dark:border-red-900 dark:bg-red-950/40 dark:text-red-100',
+  'border-orange-300 bg-orange-50 text-orange-950 dark:border-orange-900 dark:bg-orange-950/40 dark:text-orange-100',
+  'border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100',
+  'border-yellow-300 bg-yellow-50 text-yellow-950 dark:border-yellow-900 dark:bg-yellow-950/40 dark:text-yellow-100',
+  'border-lime-300 bg-lime-50 text-lime-950 dark:border-lime-900 dark:bg-lime-950/40 dark:text-lime-100',
+  'border-lime-400 bg-lime-100 text-lime-950 dark:border-lime-800 dark:bg-lime-950/60 dark:text-lime-100',
+  'border-green-300 bg-green-50 text-green-950 dark:border-green-900 dark:bg-green-950/40 dark:text-green-100',
+  'border-green-400 bg-green-100 text-green-950 dark:border-green-800 dark:bg-green-950/60 dark:text-green-100',
+  'border-emerald-400 bg-emerald-100 text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-100',
+  'border-emerald-500 bg-emerald-200 text-emerald-950 dark:border-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-50',
+];
+const timerTones = [
+  'border-red-300 bg-red-100 text-red-900 dark:border-red-800 dark:bg-red-950/70 dark:text-red-100',
+  'border-red-300 bg-red-50 text-red-800 dark:border-red-800 dark:bg-red-950/50 dark:text-red-100',
+  'border-orange-300 bg-orange-100 text-orange-900 dark:border-orange-800 dark:bg-orange-950/60 dark:text-orange-100',
+  'border-orange-300 bg-orange-50 text-orange-800 dark:border-orange-800 dark:bg-orange-950/50 dark:text-orange-100',
+  'border-amber-300 bg-amber-100 text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-100',
+  'border-yellow-300 bg-yellow-100 text-yellow-900 dark:border-yellow-800 dark:bg-yellow-950/60 dark:text-yellow-100',
+  'border-lime-300 bg-lime-100 text-lime-900 dark:border-lime-800 dark:bg-lime-950/60 dark:text-lime-100',
+  'border-green-300 bg-green-100 text-green-900 dark:border-green-800 dark:bg-green-950/60 dark:text-green-100',
+  'border-emerald-300 bg-emerald-100 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-100',
+  'border-emerald-400 bg-emerald-200 text-emerald-950 dark:border-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-50',
+];
+const colourBand = (percent: number) => Math.min(9, Math.max(0, Math.floor(percent / 10)));
 
 const statusLabel: Record<LiveStudent['status'], string> = {
   NOT_STARTED: 'Not started',
@@ -207,6 +226,7 @@ export function LiveMonitorView({ role }: { role: 'admin' | 'super-admin' }) {
   const [wallSidebarOpen, setWallSidebarOpen] = useState(false);
   // Seats-per-row in wall mode — bigger classes/monitors want denser grids.
   const [wallColumns, setWallColumns] = useState(4);
+  const [writingSort, setWritingSort] = useState<'timer-asc' | 'timer-desc' | 'answered-asc' | 'answered-desc'>('timer-asc');
   // Ticks every second purely to keep the "ends in Xm Ys" countdown live
   // between the ~2s data refreshes — not authoritative, just display smoothing.
   const [nowTick, setNowTick] = useState(() => Date.now());
@@ -373,13 +393,19 @@ export function LiveMonitorView({ role }: { role: 'admin' | 'super-admin' }) {
       ? new Date(student.expiresAt).getTime() - nowTick
       : null;
     const endingSoon = remainingMs !== null && remainingMs > 0 && remainingMs <= 5 * 60 * 1000;
+    const totalDurationMs = student.startedAt && student.expiresAt
+      ? Math.max(1, new Date(student.expiresAt).getTime() - new Date(student.startedAt).getTime())
+      : 0;
+    const timeRemainingPercent = remainingMs !== null && totalDurationMs
+      ? Math.max(0, Math.min(100, (remainingMs / totalDurationMs) * 100))
+      : null;
     const timeLabel = endingSoon && remainingMs !== null
       ? `Ends in ${Math.floor(remainingMs / 60000)}:${String(Math.floor((remainingMs % 60000) / 1000)).padStart(2, '0')}`
       : student.status === 'IN_PROGRESS'
         ? `Ends ${formatTime(student.expiresAt)}`
         : formatTime(student.endedAt || student.startedAt);
     return (
-      <div key={student.userId} className={`rounded-2xl border p-4 shadow-sm ${statusStyle[student.status] || statusStyle.NOT_STARTED}`}>
+      <div key={student.userId} className={`rounded-2xl border p-4 shadow-sm ${progressCardTones[colourBand(progress)]}`}>
         <div className="mb-3 flex items-center justify-between">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/80 shadow-sm dark:bg-slate-950/80">
             <MonitorPlay className="h-5 w-5" />
@@ -399,7 +425,7 @@ export function LiveMonitorView({ role }: { role: 'admin' | 'super-admin' }) {
           <Progress value={progress} className="h-2" />
         </div>
         <div className="mt-4 grid grid-cols-2 gap-2 text-xs">
-          <div className={`rounded-lg p-2 ${endingSoon ? 'bg-red-100 text-red-800 font-bold dark:bg-red-950/60 dark:text-red-100 animate-pulse' : 'bg-white/70 dark:bg-slate-950/60'}`}><Clock className="mb-1 h-3.5 w-3.5" />{timeLabel}</div>
+          <div className={`rounded-lg border p-2 ${timeRemainingPercent === null ? 'border-white/50 bg-white/70 dark:border-slate-700 dark:bg-slate-950/60' : timerTones[colourBand(timeRemainingPercent)]} ${endingSoon ? 'font-bold animate-pulse' : ''}`}><Clock className="mb-1 h-3.5 w-3.5" />{timeLabel}</div>
           <div className={`rounded-lg p-2 ${student.violationsCount > 0 ? 'bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-100' : 'bg-white/70 dark:bg-slate-950/60'}`}><AlertTriangle className="mb-1 h-3.5 w-3.5" />{student.violationsCount} violation{student.violationsCount === 1 ? '' : 's'}</div>
         </div>
         {!!student.violationsCount && (
@@ -456,8 +482,10 @@ export function LiveMonitorView({ role }: { role: 'admin' | 'super-admin' }) {
     writing: selectedMapping.students
       .filter((student) => ['IN_PROGRESS', 'FINALIZING'].includes(student.status))
       .sort((a, b) => {
-        const violationDifference = Number(b.violationsCount > 0) - Number(a.violationsCount > 0);
-        return violationDifference || new Date(a.expiresAt || 0).getTime() - new Date(b.expiresAt || 0).getTime();
+        if (writingSort === 'answered-asc') return a.answeredCount - b.answeredCount || new Date(a.expiresAt || 0).getTime() - new Date(b.expiresAt || 0).getTime();
+        if (writingSort === 'answered-desc') return b.answeredCount - a.answeredCount || new Date(a.expiresAt || 0).getTime() - new Date(b.expiresAt || 0).getTime();
+        const timerDifference = new Date(a.expiresAt || 0).getTime() - new Date(b.expiresAt || 0).getTime();
+        return writingSort === 'timer-desc' ? -timerDifference : timerDifference;
       }),
     // A completed student with violations belongs in both the alert group and
     // the completed group. The finished seat count must match the mapping's
@@ -712,14 +740,28 @@ export function LiveMonitorView({ role }: { role: 'admin' | 'super-admin' }) {
                   <CardTitle>{selectedMapping?.className || 'Classroom'}</CardTitle>
                   <p className="mt-1 text-sm text-slate-500">{selectedExam?.title} · Last updated {formatTime(data.serverNow)}</p>
                 </div>
-                {selectedMapping && (
-                  <div className="flex flex-wrap gap-2">
-                    <Badge className="bg-blue-100 text-blue-700">{selectedMapping.activeStudents} writing</Badge>
-                    <Badge className="bg-emerald-100 text-emerald-700">{selectedMapping.completedStudents} finished</Badge>
-                    <Badge className="bg-slate-100 text-slate-700">{selectedMapping.notStartedStudents} not started</Badge>
-                    {selectedMapping.terminatedStudents > 0 && <Badge className="bg-red-100 text-red-700">{selectedMapping.terminatedStudents} terminated</Badge>}
-                  </div>
-                )}
+                 {selectedMapping && (
+                   <div className="flex flex-wrap gap-2">
+                     <Badge className="bg-blue-100 text-blue-700">{selectedMapping.activeStudents} writing</Badge>
+                     <Badge className="bg-emerald-100 text-emerald-700">{selectedMapping.completedStudents} finished</Badge>
+                     <Badge className="bg-slate-100 text-slate-700">{selectedMapping.notStartedStudents} not started</Badge>
+                     {selectedMapping.terminatedStudents > 0 && <Badge className="bg-red-100 text-red-700">{selectedMapping.terminatedStudents} terminated</Badge>}
+                     <Button
+                       size="sm"
+                       variant={writingSort.startsWith('timer') ? 'default' : 'outline'}
+                       onClick={() => setWritingSort((current) => current === 'timer-asc' ? 'timer-desc' : 'timer-asc')}
+                     >
+                       <Clock className="mr-1.5 h-3.5 w-3.5" /> Timer {writingSort === 'timer-desc' ? '↓' : '↑'}
+                     </Button>
+                     <Button
+                       size="sm"
+                       variant={writingSort.startsWith('answered') ? 'default' : 'outline'}
+                       onClick={() => setWritingSort((current) => current === 'answered-asc' ? 'answered-desc' : 'answered-asc')}
+                     >
+                       Answered {writingSort === 'answered-desc' ? '↓' : '↑'}
+                     </Button>
+                   </div>
+                 )}
               </div>
             </CardHeader>
             <CardContent className="p-5">
