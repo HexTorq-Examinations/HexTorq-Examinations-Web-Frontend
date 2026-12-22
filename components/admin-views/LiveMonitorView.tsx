@@ -292,15 +292,15 @@ export function LiveMonitorView({ role }: { role: 'admin' | 'super-admin' }) {
     }
 
     setSocketStatus('connecting');
-    // socket.io tries HTTP long-polling first and transparently upgrades to a
-    // native WebSocket when possible — on networks that block the raw WS
-    // Upgrade handshake specifically (some institutional/corporate proxies)
-    // while allowing plain HTTPS through, polling still gets through and
-    // keeps this "realtime" instead of silently sitting in the 5s-poll fallback.
+    // The shared deployment proxy accepts Socket.IO polling but rejects its
+    // optional native WebSocket upgrade. Stay on polling so the monitor remains
+    // live without producing a browser-console WebSocket connection error.
     const { uri, path } = buildLiveMonitorSocketConfig();
     const socket: Socket = io(uri, {
       path,
       query: { token },
+      transports: ['polling'],
+      upgrade: false,
       reconnectionDelay: 5000,
       reconnectionDelayMax: 5000,
     });
