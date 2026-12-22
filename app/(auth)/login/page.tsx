@@ -142,15 +142,15 @@ export default function LoginPage() {
               className="w-full h-12 bg-slate-900 text-white hover:bg-blue-600 dark:bg-blue-600 dark:text-white dark:hover:bg-blue-500 transition-all duration-300 rounded-xl font-bold shadow-lg shadow-slate-900/20 dark:shadow-blue-500/20 disabled:opacity-100 disabled:bg-slate-500 disabled:text-white dark:disabled:bg-slate-700 dark:disabled:text-white group overflow-hidden relative"
               disabled={isLoading}
             >
-              <div className="absolute inset-0 w-full h-full bg-gradient-to-r from-transparent via-white/20 to-transparent -translate-x-full group-hover:animate-[shimmer_1.5s_infinite]" />
+              <div className="pointer-events-none absolute inset-0 h-full w-full bg-gradient-to-r from-transparent via-white/20 to-transparent -translate-x-full group-hover:animate-[shimmer_1.5s_infinite]" />
               {isLoading ? (
-                <span className="flex items-center justify-center gap-2">
+                <span className="relative z-10 flex items-center justify-center gap-2 !text-white" style={{ color: '#ffffff' }}>
                   <span className="h-5 w-5 border-2 border-current border-t-transparent rounded-full animate-spin" />
                   Authenticating...
                 </span>
               ) : (
-                <span className="flex items-center justify-center gap-2">
-                  Access Portal <ArrowRight className="h-4 w-4 group-hover:translate-x-1 transition-transform" />
+                <span className="relative z-10 flex items-center justify-center gap-2 !text-white" style={{ color: '#ffffff' }}>
+                  Access Portal <ArrowRight className="h-4 w-4 !text-white group-hover:translate-x-1 transition-transform" />
                 </span>
               )}
             </Button>
