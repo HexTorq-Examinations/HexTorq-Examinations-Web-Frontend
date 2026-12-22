@@ -106,31 +106,31 @@ interface LiveMonitorUpdateMessage {
   logins?: LoginPayload;
 }
 
-// Ten colour bands: answer progress runs danger → safe, while remaining time
-// uses the same scale in reverse (safe → danger as time runs out).
+// Ten deliberately distinct, high-contrast hues. These are not subtle tints:
+// invigilators must be able to distinguish neighbouring 10% bands at a glance.
 const progressCardTones = [
-  'border-red-300 bg-red-50 text-red-950 dark:border-red-900 dark:bg-red-950/40 dark:text-red-100',
-  'border-orange-300 bg-orange-50 text-orange-950 dark:border-orange-900 dark:bg-orange-950/40 dark:text-orange-100',
-  'border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100',
-  'border-yellow-300 bg-yellow-50 text-yellow-950 dark:border-yellow-900 dark:bg-yellow-950/40 dark:text-yellow-100',
-  'border-lime-300 bg-lime-50 text-lime-950 dark:border-lime-900 dark:bg-lime-950/40 dark:text-lime-100',
-  'border-lime-400 bg-lime-100 text-lime-950 dark:border-lime-800 dark:bg-lime-950/60 dark:text-lime-100',
-  'border-green-300 bg-green-50 text-green-950 dark:border-green-900 dark:bg-green-950/40 dark:text-green-100',
-  'border-green-400 bg-green-100 text-green-950 dark:border-green-800 dark:bg-green-950/60 dark:text-green-100',
-  'border-emerald-400 bg-emerald-100 text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-100',
-  'border-emerald-500 bg-emerald-200 text-emerald-950 dark:border-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-50',
+  'border-red-800 bg-red-600 text-white',
+  'border-rose-800 bg-rose-600 text-white',
+  'border-orange-800 bg-orange-500 text-white',
+  'border-amber-800 bg-amber-400 text-amber-950',
+  'border-yellow-800 bg-yellow-300 text-yellow-950',
+  'border-lime-800 bg-lime-400 text-lime-950',
+  'border-green-800 bg-green-500 text-white',
+  'border-emerald-800 bg-emerald-500 text-white',
+  'border-teal-800 bg-teal-500 text-white',
+  'border-cyan-800 bg-cyan-500 text-cyan-950',
 ];
 const timerTones = [
-  'border-red-300 bg-red-100 text-red-900 dark:border-red-800 dark:bg-red-950/70 dark:text-red-100',
-  'border-red-300 bg-red-50 text-red-800 dark:border-red-800 dark:bg-red-950/50 dark:text-red-100',
-  'border-orange-300 bg-orange-100 text-orange-900 dark:border-orange-800 dark:bg-orange-950/60 dark:text-orange-100',
-  'border-orange-300 bg-orange-50 text-orange-800 dark:border-orange-800 dark:bg-orange-950/50 dark:text-orange-100',
-  'border-amber-300 bg-amber-100 text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-100',
-  'border-yellow-300 bg-yellow-100 text-yellow-900 dark:border-yellow-800 dark:bg-yellow-950/60 dark:text-yellow-100',
-  'border-lime-300 bg-lime-100 text-lime-900 dark:border-lime-800 dark:bg-lime-950/60 dark:text-lime-100',
-  'border-green-300 bg-green-100 text-green-900 dark:border-green-800 dark:bg-green-950/60 dark:text-green-100',
-  'border-emerald-300 bg-emerald-100 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-100',
-  'border-emerald-400 bg-emerald-200 text-emerald-950 dark:border-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-50',
+  'border-red-800 bg-red-600 text-white',
+  'border-rose-800 bg-rose-600 text-white',
+  'border-orange-800 bg-orange-500 text-white',
+  'border-amber-800 bg-amber-400 text-amber-950',
+  'border-yellow-800 bg-yellow-300 text-yellow-950',
+  'border-lime-800 bg-lime-400 text-lime-950',
+  'border-green-800 bg-green-500 text-white',
+  'border-emerald-800 bg-emerald-500 text-white',
+  'border-teal-800 bg-teal-500 text-white',
+  'border-cyan-800 bg-cyan-500 text-cyan-950',
 ];
 const colourBand = (percent: number) => Math.min(9, Math.max(0, Math.floor(percent / 10)));
 
