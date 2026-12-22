@@ -106,20 +106,21 @@ interface LiveMonitorUpdateMessage {
   logins?: LoginPayload;
 }
 
-// Ten deliberately distinct, high-contrast hues. These are not subtle tints:
-// invigilators must be able to distinguish neighbouring 10% bands at a glance.
-const progressCardTones = [
-  'border-red-800 bg-red-600 text-white',
-  'border-rose-800 bg-rose-600 text-white',
-  'border-orange-800 bg-orange-500 text-white',
-  'border-amber-800 bg-amber-400 text-amber-950',
-  'border-yellow-800 bg-yellow-300 text-yellow-950',
-  'border-lime-800 bg-lime-400 text-lime-950',
-  'border-green-800 bg-green-500 text-white',
-  'border-emerald-800 bg-emerald-500 text-white',
-  'border-teal-800 bg-teal-500 text-white',
-  'border-cyan-800 bg-cyan-500 text-cyan-950',
+const statusStyle: Record<LiveStudent['status'], string> = {
+  NOT_STARTED: 'border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200',
+  IN_PROGRESS: 'border-blue-300 bg-blue-50 text-blue-900 ring-1 ring-blue-200 dark:border-blue-700 dark:bg-blue-950/40 dark:text-blue-100 dark:ring-blue-800',
+  COMPLETED: 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-100',
+  TERMINATED: 'border-red-300 bg-red-50 text-red-900 dark:border-red-700 dark:bg-red-950/40 dark:text-red-100',
+  FINALIZING: 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100',
+  RESET: 'border-slate-300 bg-slate-100 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200',
+};
+// Ten distinct progress markers, kept to a dot/tag so they do not recolour
+// the entire student card.
+const progressDotTones = [
+  'bg-red-600', 'bg-rose-600', 'bg-orange-500', 'bg-amber-400', 'bg-yellow-300',
+  'bg-lime-400', 'bg-green-500', 'bg-emerald-500', 'bg-teal-500', 'bg-cyan-500',
 ];
+// Ten deliberately distinct, high-contrast hues for the timer alone.
 const timerTones = [
   'border-red-800 bg-red-600 text-white',
   'border-rose-800 bg-rose-600 text-white',
@@ -405,7 +406,7 @@ export function LiveMonitorView({ role }: { role: 'admin' | 'super-admin' }) {
         ? `Ends ${formatTime(student.expiresAt)}`
         : formatTime(student.endedAt || student.startedAt);
     return (
-      <div key={student.userId} className={`rounded-2xl border p-4 shadow-sm ${progressCardTones[colourBand(progress)]}`}>
+      <div key={student.userId} className={`rounded-2xl border p-4 shadow-sm ${statusStyle[student.status] || statusStyle.NOT_STARTED}`}>
         <div className="mb-3 flex items-center justify-between">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/80 shadow-sm dark:bg-slate-950/80">
             <MonitorPlay className="h-5 w-5" />
@@ -419,7 +420,7 @@ export function LiveMonitorView({ role }: { role: 'admin' | 'super-admin' }) {
         </div>
         <div className="mt-4">
           <div className="mb-1 flex justify-between text-xs">
-            <span>Answered</span>
+            <span className="flex items-center gap-1.5"><i className={`h-2.5 w-2.5 rounded-full ring-1 ring-black/20 ${progressDotTones[colourBand(progress)]}`} aria-label={`Answer progress level ${colourBand(progress) + 1} of 10`} />Answered</span>
             <b>{student.answeredCount}/{student.totalQuestions}</b>
           </div>
           <Progress value={progress} className="h-2" />
