@@ -79,8 +79,12 @@ export function ExamMappingFormModal({ open, onOpenChange, exam, mappingToEdit }
   const addClass = async (selectedClassId: string) => {
     const pickedClass = classes.find((item) => item.id === selectedClassId); const pickedSchool = schools.find((item) => item.id === schoolId); const pickedDepartment = departments.find((item) => item.id === departmentId);
     if (!pickedClass?.id || !pickedSchool || !pickedDepartment || selectedClasses.some((item) => item.id === pickedClass.id)) return;
-    const { data } = await api.get('/students', { params: { classId: pickedClass.id } });
+    const { data } = await api.get('/students', { params: { classId: pickedClass.id, ...(exam?.id ? { unattemptedExamId: exam.id } : {}) } });
     const students = data as PickerStudent[];
+    if (!students.length) {
+      setError(`All students in ${pickedClass.name} have already started this exam.`);
+      return;
+    }
     setSelectedClasses((current) => [...current, { id: pickedClass.id!, name: pickedClass.name, schoolName: pickedSchool.name, departmentName: pickedDepartment.name, students }]);
     setSelectedStudentIds((current) => new Set([...current, ...students.map((student) => student.id)]));
   };
@@ -138,7 +142,7 @@ export function ExamMappingFormModal({ open, onOpenChange, exam, mappingToEdit }
     </DialogContent></Dialog>
 
     <Dialog open={pickerOpen} onOpenChange={setPickerOpen}><DialogContent className="max-h-[90vh] w-[calc(100vw-2rem)] overflow-x-hidden overflow-y-auto sm:max-w-3xl">
-      <DialogHeader><DialogTitle>Select students by class</DialogTitle><DialogDescription>Add a class from any school or department. All students are selected initially; then adjust each class separately.</DialogDescription></DialogHeader>
+      <DialogHeader><DialogTitle>Select students by class</DialogTitle><DialogDescription>Add a class from any school or department. Only students who have not started this exam are listed, so you can schedule absentees without making a correction copy.</DialogDescription></DialogHeader>
       <div className="space-y-4 rounded-lg border p-4">
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2 rounded-md bg-muted/40 p-3"><Label>1. Batch</Label><Select value={batchId} onValueChange={(id) => { if (id) void chooseBatch(id); }}><SelectTrigger className="w-full bg-background"><SelectValue placeholder="Choose batch">{(value: string | null) => batches.find((item) => item.id === value)?.name ?? 'Choose batch'}</SelectValue></SelectTrigger><SelectContent className="min-w-[18rem]">{batches.map((item) => <SelectItem key={item.id} value={item.id!}>{item.name}</SelectItem>)}</SelectContent></Select></div>
