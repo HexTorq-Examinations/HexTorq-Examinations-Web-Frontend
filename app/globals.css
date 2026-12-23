@@ -159,6 +159,8 @@
    shared Button component. On the light theme, always keep their label/icon
    white on a saturated blue surface. Pale blue badges are deliberately excluded. */
 html:not(.dark) :is(button, a, [role="button"]):is(
+  [class*="bg-primary"],
+  [class*="bg-secondary"],
   [class*="bg-blue-500"],
   [class*="bg-blue-600"],
   [class*="bg-blue-700"],
@@ -172,6 +174,8 @@ html:not(.dark) :is(button, a, [role="button"]):is(
 }
 
 html:not(.dark) :is(button, a, [role="button"]):is(
+  [class*="bg-primary"],
+  [class*="bg-secondary"],
   [class*="bg-blue-500"],
   [class*="bg-blue-600"],
   [class*="bg-blue-700"],
