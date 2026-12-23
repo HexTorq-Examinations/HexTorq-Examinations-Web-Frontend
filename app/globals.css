@@ -155,6 +155,35 @@
   }
 }
 
+/* A few older screens use Tailwind blue backgrounds directly instead of the
+   shared Button component. On the light theme, always keep their label/icon
+   white on a saturated blue surface. Pale blue badges are deliberately excluded. */
+html:not(.dark) :is(button, a, [role="button"]):is(
+  [class*="bg-blue-500"],
+  [class*="bg-blue-600"],
+  [class*="bg-blue-700"],
+  [class*="bg-blue-800"],
+  [class*="bg-blue-900"],
+  [class*="bg-indigo-500"],
+  [class*="bg-indigo-600"],
+  [class*="bg-indigo-700"]
+) {
+  color: #fff !important;
+}
+
+html:not(.dark) :is(button, a, [role="button"]):is(
+  [class*="bg-blue-500"],
+  [class*="bg-blue-600"],
+  [class*="bg-blue-700"],
+  [class*="bg-blue-800"],
+  [class*="bg-blue-900"],
+  [class*="bg-indigo-500"],
+  [class*="bg-indigo-600"],
+  [class*="bg-indigo-700"]
+) svg {
+  color: currentColor !important;
+}
+
 @keyframes shimmer {
   100% {
     transform: translateX(100%);
