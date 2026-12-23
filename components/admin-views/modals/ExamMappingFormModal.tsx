@@ -96,7 +96,10 @@ export function ExamMappingFormModal({ open, onOpenChange, exam, mappingToEdit }
     const pickedClass = classes.find((item) => item.id === selectedClassId); const pickedSchool = schools.find((item) => item.id === schoolId); const pickedDepartment = departments.find((item) => item.id === departmentId);
     if (!pickedClass?.id || !pickedSchool || !pickedDepartment || selectedClasses.some((item) => item.id === pickedClass.id)) return;
     const { data } = await api.get('/students', { params: { classId: pickedClass.id, ...(exam?.id ? { unattemptedExamId: exam.id } : {}) } });
-    const students = data as PickerStudent[];
+    const students = [...(data as PickerStudent[])].sort((left, right) =>
+      left.registerNumber.localeCompare(right.registerNumber, undefined, { numeric: true, sensitivity: 'base' })
+      || left.name.localeCompare(right.name, undefined, { sensitivity: 'base' }),
+    );
     if (!students.length) {
       setError(`All students in ${pickedClass.name} have already started this exam.`);
       return;
