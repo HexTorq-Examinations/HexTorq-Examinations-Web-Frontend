@@ -215,6 +215,9 @@ export function LiveMonitorView({ role }: { role: 'admin' | 'super-admin' }) {
   const [selectedMappingId, setSelectedMappingId] = useState<string | null>(null);
   const [mode, setMode] = useState<'exams' | 'logins'>('exams');
   const [examView, setExamView] = useState<'overview' | 'mapping' | 'writers'>('overview');
+  const [combinedMappingScope, setCombinedMappingScope] = useState<'current' | 'all'>('current');
+  const [allMappingsData, setAllMappingsData] = useState<LivePayload | null>(null);
+  const [isLoadingAllMappings, setIsLoadingAllMappings] = useState(false);
   const [loginData, setLoginData] = useState<LoginPayload>({ serverNow: new Date().toISOString(), totalClasses: 0, totalStudents: 0, loggedInStudents: 0, classrooms: [] });
   const [selectedClassId, setSelectedClassId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -288,6 +291,23 @@ export function LiveMonitorView({ role }: { role: 'admin' | 'super-admin' }) {
       clearInterval(interval);
     };
   }, [socketStatus]);
+
+  useEffect(() => {
+    if (examView !== 'writers' || combinedMappingScope !== 'all') return;
+    let cancelled = false;
+    const loadAllMappings = async () => {
+      setIsLoadingAllMappings(true);
+      try {
+        const { data: payload } = await api.get<LivePayload>('/results/live', { params: { scope: 'all' }, silent: true });
+        if (!cancelled) setAllMappingsData(payload);
+      } finally {
+        if (!cancelled) setIsLoadingAllMappings(false);
+      }
+    };
+    void loadAllMappings();
+    const interval = window.setInterval(loadAllMappings, 10_000);
+    return () => { cancelled = true; window.clearInterval(interval); };
+  }, [combinedMappingScope, examView]);
 
   useEffect(() => {
     if (!token || typeof window === 'undefined') {
@@ -480,7 +500,8 @@ export function LiveMonitorView({ role }: { role: 'admin' | 'super-admin' }) {
     return writingSort === 'timer-desc' ? -timerDifference : timerDifference;
   });
 
-  const allExamSeats = data.exams.flatMap((exam) => exam.mappings.flatMap((mapping) =>
+  const combinedMonitorData = combinedMappingScope === 'all' && allMappingsData ? allMappingsData : data;
+  const allExamSeats = combinedMonitorData.exams.flatMap((exam) => exam.mappings.flatMap((mapping) =>
     mapping.students.map((student) => ({ ...student, mappingClassName: mapping.className, monitorExamTitle: exam.title })),
   ));
   const allExamSeatGroups = {
@@ -766,7 +787,7 @@ export function LiveMonitorView({ role }: { role: 'admin' | 'super-admin' }) {
                 <div>
                   <CardTitle>{examView === 'overview' ? (selectedExam?.title || 'Exam overview') : examView === 'writers' ? 'Combined exam seating' : (selectedMapping?.className || 'Classroom')}</CardTitle>
                   <p className="mt-1 text-sm text-slate-500">
-                    {examView === 'overview' ? 'Exam-wise status for every active class mapping.' : examView === 'writers' ? 'All writing, completed, and flagged candidates in the current exam windows.' : selectedExam?.title} · Last updated {formatTime(data.serverNow)}
+                    {examView === 'overview' ? 'Exam-wise status for every active class mapping.' : examView === 'writers' ? `${combinedMappingScope === 'all' ? 'All past and current' : 'Current active'} mappings: writing, completed, and flagged candidates.` : selectedExam?.title} · Last updated {formatTime(examView === 'writers' ? combinedMonitorData.serverNow : data.serverNow)}
                   </p>
                 </div>
                  {examView === 'mapping' && selectedMapping && (
@@ -793,6 +814,8 @@ export function LiveMonitorView({ role }: { role: 'admin' | 'super-admin' }) {
                   )}
                   {examView === 'writers' && (
                     <div className="flex flex-wrap gap-2">
+                      <Button size="sm" variant={combinedMappingScope === 'current' ? 'default' : 'outline'} onClick={() => setCombinedMappingScope('current')}>Current mappings only</Button>
+                      <Button size="sm" variant={combinedMappingScope === 'all' ? 'default' : 'outline'} onClick={() => setCombinedMappingScope('all')}>All mappings</Button>
                       <Badge className="bg-blue-100 text-blue-700">{allExamSeatGroups.writing.length} writing</Badge>
                       <Badge className="bg-emerald-100 text-emerald-700">{allExamSeatGroups.finished.length} finished</Badge>
                       {allExamSeatGroups.violations.length > 0 && <Badge className="bg-red-100 text-red-700">{allExamSeatGroups.violations.length} flagged</Badge>}
@@ -818,6 +841,7 @@ export function LiveMonitorView({ role }: { role: 'admin' | 'super-admin' }) {
                 )
               ) : examView === 'writers' ? (
                 <div className="space-y-4">
+                  {combinedMappingScope === 'all' && isLoadingAllMappings && <p className="text-sm text-slate-500">Loading all mappings…</p>}
                   <SeatGroup title="Writing now" count={allExamSeatGroups.writing.length} tone="bg-blue-100 text-blue-700" expanded={expandedGroups.writing ?? true} onToggle={() => toggleGroup('writing')} columns={wallMode ? wallColumns : undefined}>
                     {allExamSeatGroups.writing.map((student, index) => renderExamSeat(student, index))}
                   </SeatGroup>
