@@ -427,7 +427,7 @@ export function LiveMonitorView({ role }: { role: 'admin' | 'super-admin' }) {
             <span className="flex items-center gap-1.5"><i className={`h-2.5 w-2.5 rounded-full ring-1 ring-black/20 ${progressDotTones[colourBand(progress)]}`} aria-label={`Answer progress level ${colourBand(progress) + 1} of 10`} />Answered</span>
             <b>{student.answeredCount}/{student.totalQuestions}</b>
           </div>
-          <Progress value={progress} className="h-2" />
+          <Progress value={progress} className="h-2 [&_[data-slot=progress-track]]:bg-slate-900/70 [&_[data-slot=progress-indicator]]:bg-cyan-300 dark:[&_[data-slot=progress-track]]:bg-black/70 dark:[&_[data-slot=progress-indicator]]:bg-cyan-300" />
         </div>
         <div className="mt-4 grid grid-cols-2 gap-2 text-xs">
           <div className={`rounded-lg border p-2 ${timeRemainingPercent === null ? 'border-white/50 bg-white/70 dark:border-slate-700 dark:bg-slate-950/60' : timerTones[colourBand(timeRemainingPercent)]} ${endingSoon ? 'font-bold animate-pulse' : ''}`}><Clock className="mb-1 h-3.5 w-3.5" />{timeLabel}</div>
@@ -480,11 +480,16 @@ export function LiveMonitorView({ role }: { role: 'admin' | 'super-admin' }) {
     return writingSort === 'timer-desc' ? -timerDifference : timerDifference;
   });
 
-  const allActiveWriters = sortWritingStudents(data.exams.flatMap((exam) => exam.mappings.flatMap((mapping) =>
-    mapping.students
-      .filter((student) => ['IN_PROGRESS', 'FINALIZING'].includes(student.status))
-      .map((student) => ({ ...student, mappingClassName: mapping.className, monitorExamTitle: exam.title })),
-  )));
+  const allExamSeats = data.exams.flatMap((exam) => exam.mappings.flatMap((mapping) =>
+    mapping.students.map((student) => ({ ...student, mappingClassName: mapping.className, monitorExamTitle: exam.title })),
+  ));
+  const allExamSeatGroups = {
+    writing: sortWritingStudents(allExamSeats.filter((student) => ['IN_PROGRESS', 'FINALIZING'].includes(student.status))),
+    finished: allExamSeats.filter((student) => student.status === 'COMPLETED'),
+    violations: allExamSeats
+      .filter((student) => student.status === 'TERMINATED' || student.violationsCount > 0)
+      .sort((left, right) => latestViolationTime(right) - latestViolationTime(left)),
+  };
 
   const examSeatGroups = selectedMapping ? {
     // Most recently violated students first, so a fresh violation is
@@ -585,9 +590,9 @@ export function LiveMonitorView({ role }: { role: 'admin' | 'super-admin' }) {
          <div className="flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2 dark:border-slate-800 dark:bg-slate-900">
            <Button size="sm" variant={examView === 'overview' ? 'default' : 'outline'} onClick={() => setExamView('overview')}>Exam overview</Button>
            <Button size="sm" variant={examView === 'mapping' ? 'default' : 'outline'} onClick={() => setExamView('mapping')}>Class mapping seating</Button>
-           <Button size="sm" variant={examView === 'writers' ? 'default' : 'outline'} onClick={() => setExamView('writers')}>All active writers</Button>
+           <Button size="sm" variant={examView === 'writers' ? 'default' : 'outline'} onClick={() => setExamView('writers')}>Combined exam seating</Button>
            <p className="self-center px-2 text-xs text-slate-500">
-             {examView === 'overview' ? 'Exam-wise status across all current class mappings.' : examView === 'mapping' ? 'One selected class and its full seating view.' : 'Every student writing now, combined across all running exams and classes.'}
+             {examView === 'overview' ? 'Exam-wise status across all current class mappings.' : examView === 'mapping' ? 'One selected class and its full seating view.' : 'Writing, finished, and flagged seats combined across all current exams and classes.'}
            </p>
          </div>
        )}
@@ -759,9 +764,9 @@ export function LiveMonitorView({ role }: { role: 'admin' | 'super-admin' }) {
             <CardHeader className="border-b">
               <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
                 <div>
-                  <CardTitle>{examView === 'overview' ? (selectedExam?.title || 'Exam overview') : examView === 'writers' ? 'All active writers' : (selectedMapping?.className || 'Classroom')}</CardTitle>
+                  <CardTitle>{examView === 'overview' ? (selectedExam?.title || 'Exam overview') : examView === 'writers' ? 'Combined exam seating' : (selectedMapping?.className || 'Classroom')}</CardTitle>
                   <p className="mt-1 text-sm text-slate-500">
-                    {examView === 'overview' ? 'Exam-wise status for every active class mapping.' : examView === 'writers' ? 'Combined seating for every candidate currently writing.' : selectedExam?.title} · Last updated {formatTime(data.serverNow)}
+                    {examView === 'overview' ? 'Exam-wise status for every active class mapping.' : examView === 'writers' ? 'All writing, completed, and flagged candidates in the current exam windows.' : selectedExam?.title} · Last updated {formatTime(data.serverNow)}
                   </p>
                 </div>
                  {examView === 'mapping' && selectedMapping && (
@@ -788,7 +793,9 @@ export function LiveMonitorView({ role }: { role: 'admin' | 'super-admin' }) {
                   )}
                   {examView === 'writers' && (
                     <div className="flex flex-wrap gap-2">
-                      <Badge className="bg-blue-100 text-blue-700">{allActiveWriters.length} writing now</Badge>
+                      <Badge className="bg-blue-100 text-blue-700">{allExamSeatGroups.writing.length} writing</Badge>
+                      <Badge className="bg-emerald-100 text-emerald-700">{allExamSeatGroups.finished.length} finished</Badge>
+                      {allExamSeatGroups.violations.length > 0 && <Badge className="bg-red-100 text-red-700">{allExamSeatGroups.violations.length} flagged</Badge>}
                       <Button size="sm" variant={writingSort.startsWith('timer') ? 'default' : 'outline'} onClick={() => setWritingSort((current) => current === 'timer-asc' ? 'timer-desc' : 'timer-asc')}><Clock className="mr-1.5 h-3.5 w-3.5" />Timer {writingSort === 'timer-desc' ? '↓' : '↑'}</Button>
                       <Button size="sm" variant={writingSort.startsWith('answered') ? 'default' : 'outline'} onClick={() => setWritingSort((current) => current === 'answered-asc' ? 'answered-desc' : 'answered-asc')}>Answered {writingSort === 'answered-desc' ? '↓' : '↑'}</Button>
                     </div>
@@ -810,9 +817,17 @@ export function LiveMonitorView({ role }: { role: 'admin' | 'super-admin' }) {
                   </div>
                 )
               ) : examView === 'writers' ? (
-                <SeatGroup title="All candidates writing now" count={allActiveWriters.length} tone="bg-blue-100 text-blue-700" expanded={expandedGroups.writing ?? true} onToggle={() => toggleGroup('writing')} columns={wallMode ? wallColumns : undefined}>
-                  {allActiveWriters.map((student, index) => renderExamSeat(student, index))}
-                </SeatGroup>
+                <div className="space-y-4">
+                  <SeatGroup title="Writing now" count={allExamSeatGroups.writing.length} tone="bg-blue-100 text-blue-700" expanded={expandedGroups.writing ?? true} onToggle={() => toggleGroup('writing')} columns={wallMode ? wallColumns : undefined}>
+                    {allExamSeatGroups.writing.map((student, index) => renderExamSeat(student, index))}
+                  </SeatGroup>
+                  <SeatGroup title="Finished" count={allExamSeatGroups.finished.length} tone="bg-emerald-100 text-emerald-700" expanded={expandedGroups.finished ?? true} onToggle={() => toggleGroup('finished')} columns={wallMode ? wallColumns : undefined}>
+                    {allExamSeatGroups.finished.map((student, index) => renderExamSeat(student, allExamSeatGroups.writing.length + index))}
+                  </SeatGroup>
+                  <SeatGroup title="Violations / terminated" count={allExamSeatGroups.violations.length} tone="bg-red-100 text-red-700" expanded={expandedGroups.violations ?? true} onToggle={() => toggleGroup('violations')} columns={wallMode ? wallColumns : undefined}>
+                    {allExamSeatGroups.violations.map((student, index) => renderExamSeat(student, allExamSeatGroups.writing.length + allExamSeatGroups.finished.length + index))}
+                  </SeatGroup>
+                </div>
               ) : !selectedMapping ? (
                 <p className="py-10 text-center text-slate-500">Select a running exam mapping to view the live classroom.</p>
               ) : (
