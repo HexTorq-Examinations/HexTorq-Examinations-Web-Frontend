@@ -44,6 +44,22 @@ export function ExamMappingFormModal({ open, onOpenChange, exam, mappingToEdit }
     .map((selectedClass) => ({ ...selectedClass, students: selectedClass.students.filter((student) => `${student.name} ${student.registerNumber}`.toLowerCase().includes(studentSearch.trim().toLowerCase())) }))
     .filter((selectedClass) => selectedClass.students.length > 0), [selectedClasses, studentClassFilter, studentSearch]);
   const visibleStudents = useMemo(() => visibleClassSections.flatMap((selectedClass) => selectedClass.students), [visibleClassSections]);
+  const classesByYear = useMemo(() => {
+    const inferredYear = (schoolClass: SchoolClass) => {
+      if (schoolClass.yearOfStudy) return schoolClass.yearOfStudy;
+      const match = schoolClass.name.match(/^(I|II|III|IV|V)\s*-/i);
+      return ({ I: 1, II: 2, III: 3, IV: 4, V: 5 } as Record<string, number>)[match?.[1]?.toUpperCase() || ''] || 99;
+    };
+    const labels: Record<number, string> = { 1: 'I Year', 2: 'II Year', 3: 'III Year', 4: 'IV Year', 5: 'V Year', 99: 'Other classes' };
+    const groups = new Map<number, SchoolClass[]>();
+    classes.forEach((schoolClass) => {
+      const year = inferredYear(schoolClass);
+      groups.set(year, [...(groups.get(year) || []), schoolClass]);
+    });
+    return [...groups.entries()]
+      .sort(([left], [right]) => left - right)
+      .map(([year, schoolClasses]) => ({ year, label: labels[year], classes: schoolClasses.sort((left, right) => left.name.localeCompare(right.name)) }));
+  }, [classes]);
 
   useEffect(() => {
     if (!open) return;
@@ -149,7 +165,7 @@ export function ExamMappingFormModal({ open, onOpenChange, exam, mappingToEdit }
           <div className="space-y-2 rounded-md bg-muted/40 p-3"><Label>2. School</Label><Select value={schoolId} onValueChange={(id) => { if (id) void chooseSchool(id); }}><SelectTrigger className="w-full bg-background"><SelectValue placeholder="Choose school">{(value: string | null) => schools.find((item) => item.id === value)?.name ?? 'Choose school'}</SelectValue></SelectTrigger><SelectContent className="min-w-[18rem]">{schools.map((item) => <SelectItem key={item.id} value={item.id!}>{item.name}</SelectItem>)}</SelectContent></Select></div>
           <div className="space-y-2 rounded-md bg-muted/40 p-3 sm:col-span-2"><Label>3. Department</Label><Select value={departmentId} onValueChange={(id) => { if (id) void chooseDepartment(id); }} disabled={!schoolId}><SelectTrigger className="w-full bg-background"><SelectValue placeholder="Choose department">{(value: string | null) => departments.find((item) => item.id === value)?.name ?? 'Choose department'}</SelectValue></SelectTrigger><SelectContent className="min-w-[18rem]">{departments.map((item) => <SelectItem key={item.id} value={item.id!}>{item.name}</SelectItem>)}</SelectContent></Select></div>
         </div>
-        {departmentId && <div className="space-y-2"><Label>4. Add classes</Label><p className="text-xs text-muted-foreground">Choose a class card to add it. You can then switch the hierarchy above and add another class.</p><div className="grid gap-2 sm:grid-cols-2">{classes.map((item) => { const alreadyAdded = selectedClasses.some((selected) => selected.id === item.id); return <button key={item.id} type="button" onClick={() => void addClass(item.id!)} disabled={alreadyAdded} className="flex min-w-0 items-center justify-between rounded-md border bg-background p-3 text-left transition-colors hover:border-blue-500 hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-blue-950/30"><span className="truncate font-medium">{item.name}</span><span className="ml-3 shrink-0 text-xs text-blue-600">{alreadyAdded ? 'Added' : 'Add'}</span></button>; })}</div></div>}
+        {departmentId && <div className="space-y-3"><Label>4. Add classes</Label><p className="text-xs text-muted-foreground">Classes are grouped by academic year. Choose a class card to add it, then switch the hierarchy above to add another class if required.</p>{classesByYear.map((group) => <section key={group.year} className="rounded-lg border bg-muted/20 p-3"><p className="mb-2 text-sm font-semibold text-slate-800 dark:text-slate-100">{group.label}</p><div className="grid gap-2 sm:grid-cols-2">{group.classes.map((item) => { const alreadyAdded = selectedClasses.some((selected) => selected.id === item.id); return <button key={item.id} type="button" onClick={() => void addClass(item.id!)} disabled={alreadyAdded} className="flex min-w-0 items-center justify-between rounded-md border bg-background p-3 text-left transition-colors hover:border-blue-500 hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-blue-950/30"><span className="truncate font-medium">{item.name}</span><span className="ml-3 shrink-0 text-xs text-blue-600">{alreadyAdded ? 'Added' : 'Add'}</span></button>; })}</div></section>)}</div>}
       </div>
       <div className="space-y-4">{selectedClasses.length === 0 ? <p className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">Add a class above. You can change school or department and add as many classes as needed.</p> : <>
         <div className="grid gap-3 rounded-lg border border-blue-200 bg-blue-50/40 p-3 dark:border-blue-900 dark:bg-blue-950/10 sm:grid-cols-[minmax(0,1fr)_12rem_auto]">
