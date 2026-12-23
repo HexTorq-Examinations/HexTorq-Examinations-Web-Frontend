@@ -46,7 +46,7 @@ export function ExamMappingView() {
   const [mappingPage, setMappingPage] = useState(1);
   const [mappingPageSize, setMappingPageSize] = useState(20);
   const [mappingSortBy, setMappingSortBy] = useState('date');
-  const [mappingSortOrder, setMappingSortOrder] = useState<'asc' | 'desc'>('asc');
+  const [mappingSortOrder, setMappingSortOrder] = useState<'asc' | 'desc'>('desc');
   const deferredMappingSearch = useDeferredValue(mappingSearch);
 
   useEffect(() => {
